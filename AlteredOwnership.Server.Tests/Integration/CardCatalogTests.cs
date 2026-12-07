@@ -131,7 +131,7 @@ public class CardCatalogTests(OwnershipApiFactory factory) : IClassFixture<Owner
 
         await SeedCardsAsync(
             BuildCard(refs[0], "AX", "CHARACTER", ["ANIMAL"], mainCost: 3, nameFr: "Loup", nameEn: "Wolf"),
-            BuildCard(refs[1], "BR", "SPELL", [], mainCost: 5),
+            BuildCard(refs[1], "BR", "SPELL", [], mainCost: 5, nameFr: "Élémentaire de Kélon", nameEn: "Kelon Elemental"),
             BuildCard(refs[2], "OR", "CHARACTER", ["BOON"], mainCost: 6));
 
         // No filter: all four owned cards visible, including the uncatalogued one.
@@ -161,11 +161,13 @@ public class CardCatalogTests(OwnershipApiFactory factory) : IClassFixture<Owner
         var de = await GetCollectionAsync(client, "?faction[]=AX&locale=de", user);
         Assert.Equal("Wolf", Assert.Single(de).Name);
 
-        // Name search on the localized name (case-insensitive substring).
+        // Name search on the localized name (case- and accent-insensitive, multi-word).
         var byNameEn = await GetCollectionAsync(client, "?name=wol&locale=en", user);
         Assert.Equal(refs[0], Assert.Single(byNameEn).Reference);
         var byNameFr = await GetCollectionAsync(client, "?name=LOUP&locale=fr", user);
         Assert.Equal(refs[0], Assert.Single(byNameFr).Reference);
+        var byAccentedFr = await GetCollectionAsync(client, "?name=elementaire+kelon&locale=fr", user);
+        Assert.Equal(refs[1], Assert.Single(byAccentedFr).Reference);
         Assert.Empty(await GetCollectionAsync(client, "?name=zzz", user));
     }
 
