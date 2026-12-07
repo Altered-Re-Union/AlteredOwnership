@@ -63,8 +63,7 @@ public class CollectionReader(OwnershipDbContext db)
 
         // Name search runs on the localized name (the jsonb column is opaque to SQL).
         if (!string.IsNullOrWhiteSpace(q.Name))
-            items = items.Where(i =>
-                i.Name is not null && i.Name.Contains(q.Name, StringComparison.OrdinalIgnoreCase));
+            items = items.Where(i => TextSearch.Matches(i.Name, q.Name));
 
         return items.ToList();
     }

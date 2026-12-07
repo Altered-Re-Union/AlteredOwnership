@@ -119,7 +119,7 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
             var representative = ResolveDefaultRow(groupRows);
             var name = CardLocalization.Localize(representative.FamilyName, locale);
 
-            if (query.Name is not null && !(name?.Contains(query.Name, StringComparison.OrdinalIgnoreCase) ?? false))
+            if (!string.IsNullOrWhiteSpace(query.Name) && !TextSearch.Matches(name, query.Name))
                 continue;
             if (!MatchesNumeric(representative.MainCost, query.MainCost))
                 continue;
