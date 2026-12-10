@@ -35,6 +35,7 @@ public static class TextSearch
                     sb.Append("ae");
                     break;
                 case 'ß':
+                case 'ẞ':
                     sb.Append("ss");
                     break;
                 case 'Ø':
@@ -43,7 +44,20 @@ public static class TextSearch
                     break;
                 case 'Ł':
                 case 'ł':
+                case 'Ŀ':
+                case 'ŀ':
                     sb.Append('l');
+                    break;
+                case 'Ħ':
+                case 'ħ':
+                    sb.Append('h');
+                    break;
+                case 'ı':
+                    sb.Append('i');
+                    break;
+                case 'Ŧ':
+                case 'ŧ':
+                    sb.Append('t');
                     break;
                 case 'Đ':
                 case 'đ':
