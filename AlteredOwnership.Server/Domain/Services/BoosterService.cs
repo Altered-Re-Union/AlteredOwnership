@@ -43,9 +43,8 @@ public class BoosterService(EventAppender appender, OwnershipDbContext db, Uniqu
                     // Alt art pool: unlimited copies of a fixed set of printings, so a
                     // uniform pick needs no stock reservation — unlike a unique, the same
                     // reference can be drawn again by anyone at any time.
-                    var reference = type.AltArtReferences is { Count: > 0 } pool
-                        ? pool[Random.Shared.Next(pool.Count)]
-                        : await stock.ReserveRandomAsync(type.Set, type.Faction, c);
+                    var reference = type.DrawAltArt(Random.Shared)
+                        ?? await stock.ReserveRandomAsync(type.Set, type.Faction, c);
                     cardReferences.Add(reference);
                 }
 

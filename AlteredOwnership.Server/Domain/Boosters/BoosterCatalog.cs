@@ -8,9 +8,26 @@ namespace AlteredOwnership.Server.Domain.Boosters;
 // art printings instead (Set/Faction are unused for those; unlimited copies exist,
 // so there's no stock to reserve from). ImagePath is nullable when no cover art
 // exists yet, and the frontend falls back to a generic icon.
+//
+// RareAltArtReferences optionally adds a second, rarer pool to an alt art type:
+// each booster draws from it with probability RareAltArtChance (0..1), and from
+// AltArtReferences otherwise — still a uniform pick within whichever pool is chosen.
 public record BoosterType(
     string Key, string Name, string? Set, string? Faction, string? ImagePath,
-    IReadOnlyList<string>? AltArtReferences = null);
+    IReadOnlyList<string>? AltArtReferences = null,
+    IReadOnlyList<string>? RareAltArtReferences = null,
+    double RareAltArtChance = 0)
+{
+    // Picks one reference from the alt art pools, or null when this type draws uniques.
+    public string? DrawAltArt(Random random)
+    {
+        if (AltArtReferences is not { Count: > 0 } pool)
+            return null;
+        if (RareAltArtReferences is { Count: > 0 } rare && random.NextDouble() < RareAltArtChance)
+            pool = rare;
+        return pool[random.Next(pool.Count)];
+    }
+}
 
 public static class BoosterCatalog
 {
@@ -77,8 +94,29 @@ public static class BoosterCatalog
         // promo printings), confirmed by the user as of 2026-11-27. Cover art:
         // /img/boosters/alt-art-random-heroes-full-art.webp (fan-made "Alt Art" pack
         // art composited with the "Heros Full Alt Art" medallion).
+        //
+        // 25% of these boosters instead draw the alt art printing of one of the
+        // same 12 heroes (DUSTER "A" alt art + EOLETOP), per the
+        // user as of 2026-12-15.
         new("ALT_RANDOM_HEROES_FULL_ART", "Full art base hero", null, null,
-            "/img/boosters/alt-art-random-heroes-full-art.webp", AltArtReferences:
+            "/img/boosters/alt-art-random-heroes-full-art.webp",
+            RareAltArtChance: 0.25,
+            RareAltArtReferences:
+            [
+                "ALT_DUSTER_A_AX_85_C",
+                "ALT_DUSTER_A_BR_65_C",
+                "ALT_DUSTER_A_LY_65_C",
+                "ALT_DUSTER_A_MU_85_C",
+                "ALT_DUSTER_A_OR_85_C",
+                "ALT_DUSTER_A_YZ_65_C",
+                "ALT_EOLETOP_A_MU_65_C",
+                "ALT_EOLETOP_A_LY_105_C",
+                "ALT_EOLETOP_A_BR_105_C",
+                "ALT_EOLETOP_A_AX_65_C",
+                "ALT_EOLETOP_A_OR_65_C",
+                "ALT_EOLETOP_A_YZ_105_C",
+            ],
+            AltArtReferences:
             [
                 "ALT_DUSTER_P_AX_85_C",
                 "ALT_DUSTER_P_BR_65_C",
