@@ -1,3 +1,5 @@
+using AlteredOwnership.Server.Domain;
+
 namespace AlteredOwnership.Server.Endpoints;
 
 // Filter set for GET /api/alt-arts/families — deliberately no `set` filter (the whole
@@ -5,7 +7,7 @@ namespace AlteredOwnership.Server.Endpoints;
 // binding style; reuses its NumericFilter.
 public sealed class AltArtFamilyQuery
 {
-    public string? Name { get; init; }
+    public TextFilter Name { get; init; }
     public IReadOnlyList<string> Factions { get; init; } = [];
     public IReadOnlyList<string> CardTypes { get; init; } = [];
     public IReadOnlyList<string> Rarities { get; init; } = [];
@@ -14,11 +16,9 @@ public sealed class AltArtFamilyQuery
     public static ValueTask<AltArtFamilyQuery?> BindAsync(HttpContext ctx)
     {
         var q = ctx.Request.Query;
-        var name = q["name"].FirstOrDefault();
-
         var query = new AltArtFamilyQuery
         {
-            Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim(),
+            Name = TextFilter.Parse(q["name"].FirstOrDefault()),
             Factions = Array(q, "faction[]"),
             CardTypes = Array(q, "type[]"),
             Rarities = Array(q, "rarity[]"),

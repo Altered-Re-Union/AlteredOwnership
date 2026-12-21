@@ -168,6 +168,8 @@ public class CardCatalogTests(OwnershipApiFactory factory) : IClassFixture<Owner
         Assert.Equal(refs[0], Assert.Single(byNameFr).Reference);
         var byAccentedFr = await GetCollectionAsync(client, "?name=elementaire+kelon&locale=fr", user);
         Assert.Equal(refs[1], Assert.Single(byAccentedFr).Reference);
+        var blankName = await GetCollectionAsync(client, "?name=%20%20&locale=fr", user);
+        Assert.Equal(4, blankName.Length);
         Assert.Empty(await GetCollectionAsync(client, "?name=zzz", user));
     }
 

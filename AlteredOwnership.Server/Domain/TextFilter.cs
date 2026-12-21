@@ -4,12 +4,65 @@ using System.Text;
 namespace AlteredOwnership.Server.Domain;
 
 /// <summary>
-/// Case- and accent-insensitive text matching for search filters, consistent
-/// with uniques-search-api, collection-api and the website.
+/// Parsed case- and accent-insensitive multi-term text filter, aligned with
+/// <c>DeckApi</c>, <c>CardApi</c>, <c>SearchApi</c>, and <c>alteredcore-website</c>.
+/// Parses, deduplicates, and caps query terms once so callers never re-normalize per item
+/// and cannot swap haystack and query arguments.
 /// </summary>
-public static class TextSearch
+public readonly struct TextFilter
 {
-    public static string Normalize(string? value)
+    /// <summary>Upper bound on distinct terms kept from a query to guard matching loops.</summary>
+    public const int MaxTerms = 10;
+
+    private readonly string[]? _terms;
+
+    private TextFilter(string[] terms) => _terms = terms;
+
+    public static TextFilter Empty => default;
+
+    public bool IsEmpty => _terms is null or { Length: 0 };
+
+    public IReadOnlyList<string> Terms => _terms ?? [];
+
+    public static TextFilter Parse(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return Empty;
+
+        var folded = Fold(raw).Trim();
+        if (folded.Length == 0) return Empty;
+
+        var terms = folded
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxTerms)
+            .ToArray();
+
+        return terms.Length == 0 ? Empty : new TextFilter(terms);
+    }
+
+    public bool Matches(string? text)
+    {
+        if (IsEmpty) return true;
+        if (string.IsNullOrEmpty(text)) return false;
+        return MatchesFolded(Fold(text));
+    }
+
+    /// <summary>Matches against text already normalized with <see cref="Fold"/>.</summary>
+    public bool MatchesFolded(ReadOnlySpan<char> foldedText)
+    {
+        if (IsEmpty) return true;
+        if (foldedText.IsEmpty) return false;
+
+        foreach (var term in _terms!)
+        {
+            if (!foldedText.Contains(term, StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
+    }
+
+    public static string Fold(string? value)
     {
         if (string.IsNullOrEmpty(value)) return string.Empty;
 
@@ -76,21 +129,5 @@ public static class TextSearch
         }
 
         return sb.ToString();
-    }
-
-    public static bool Matches(string? haystack, string? query)
-    {
-        var q = Normalize(query).Trim();
-        if (q.Length == 0) return true;
-        if (string.IsNullOrEmpty(haystack)) return false;
-
-        var h = Normalize(haystack);
-        foreach (var term in q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (!h.Contains(term, StringComparison.Ordinal))
-                return false;
-        }
-
-        return true;
     }
 }
