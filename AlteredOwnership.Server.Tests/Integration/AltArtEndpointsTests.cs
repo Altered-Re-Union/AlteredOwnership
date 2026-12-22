@@ -379,6 +379,28 @@ public class AltArtEndpointsTests(OwnershipApiFactory factory) : IClassFixture<O
             "/api/alt-arts/families?faction[]=LY&rarity[]=R&type[]=NOT_A_REAL_TYPE", user);
         var typeUnfiltered = (await typeNoMatch.Content.ReadFromJsonAsync<List<AltArtFamilyResponse>>())!;
         Assert.DoesNotContain(typeUnfiltered, f => f.FamilyId == 4);
+
+        // Accent- and case-insensitive multi-word name search in French on both /families and /search.
+        using var accentedFamiliesRes = await Authenticated(HttpMethod.Get,
+            "/api/alt-arts/families?faction[]=AX&rarity[]=C&name=elementaire+kelon&locale=fr", user);
+        accentedFamiliesRes.EnsureSuccessStatusCode();
+        var accentedFamilies = (await accentedFamiliesRes.Content.ReadFromJsonAsync<List<AltArtFamilyResponse>>())!;
+        var kelon = Assert.Single(accentedFamilies);
+        Assert.Equal(302, kelon.FamilyId);
+        Assert.Equal("Élémentaire de Kélon", kelon.Name);
+
+        using var accentedSearchRes = await Authenticated(HttpMethod.Get,
+            "/api/alt-arts/search?faction[]=AX&rarity[]=C&name=ELEMENTAIRE+kelon&locale=fr", user);
+        accentedSearchRes.EnsureSuccessStatusCode();
+        var accentedSearch = (await accentedSearchRes.Content.ReadFromJsonAsync<AltArtSearchResult>())!;
+        Assert.Equal(302, Assert.Single(accentedSearch.Families).FamilyId);
+
+        // Whitespace-only ?name= is ignored rather than excluding every family.
+        using var blankNameRes = await Authenticated(HttpMethod.Get,
+            "/api/alt-arts/families?faction[]=LY&rarity[]=R&mainCost=2&name=%20%20", user);
+        blankNameRes.EnsureSuccessStatusCode();
+        var blankNameFamilies = (await blankNameRes.Content.ReadFromJsonAsync<List<AltArtFamilyResponse>>())!;
+        Assert.Contains(blankNameFamilies, f => f.FamilyId == 4);
     }
 
     private async Task<HttpResponseMessage> Authenticated(HttpMethod method, string url, string user)

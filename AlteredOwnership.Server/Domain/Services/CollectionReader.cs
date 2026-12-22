@@ -62,9 +62,8 @@ public class CollectionReader(OwnershipDbContext db)
                 r.MainCost, r.RecallCost, r.Forest, r.Mountain, r.Ocean));
 
         // Name search runs on the localized name (the jsonb column is opaque to SQL).
-        if (!string.IsNullOrWhiteSpace(q.Name))
-            items = items.Where(i =>
-                i.Name is not null && i.Name.Contains(q.Name, StringComparison.OrdinalIgnoreCase));
+        if (!q.Name.IsEmpty)
+            items = items.Where(i => q.Name.Matches(i.Name));
 
         return items.ToList();
     }
