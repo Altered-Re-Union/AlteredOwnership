@@ -26,8 +26,7 @@ public class OwnershipApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
     // not the real Equinox shared key, which is never committed.
     public const string DecryptionKeyHex = "BEF7D79EF3E726C3D42F8EF39AF8E5764DF3C73BFCFED2B06B4AC9AFD16C01F0";
 
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-        .WithImage("postgres:16-alpine")
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine")
         .Build();
 
     public async Task InitializeAsync()
