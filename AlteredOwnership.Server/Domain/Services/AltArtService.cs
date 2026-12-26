@@ -400,8 +400,9 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
             {
                 var preferredGroupRows = catalog.RowsByGroup[groupKey];
                 var preferredDefault = catalog.DefaultRowOf(groupKey).Reference;
+                var maxSlots = AltArtRules.MaxSlots(preferredGroupRows[0].CardType);
                 var firstCopy = copiesAssignedByGroup.GetValueOrDefault(groupKey);
-                copiesAssignedByGroup[groupKey] = firstCopy + item.Quantity;
+                copiesAssignedByGroup[groupKey] = Math.Min(maxSlots, firstCopy + item.Quantity);
                 lines.Add(ResolvePreferredLine(item, firstCopy, preferredGroupRows, preferredDefault, groupPrefs, remaining));
                 continue;
             }
@@ -467,10 +468,16 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
         var slots = ResolveSlots(maxSlots, defaultReference, groupPrefs);
 
         var perReferenceQty = new Dictionary<string, int>();
-        for (var copy = firstCopy; copy < firstCopy + item.Quantity; copy++)
+        var remainingCopies = item.Quantity;
+        for (var slotIdx = firstCopy; remainingCopies > 0 && slotIdx < slots.Count - 1; slotIdx++, remainingCopies--)
         {
-            var slot = slots[Math.Min(copy, slots.Count - 1)];
-            perReferenceQty[slot.Reference] = perReferenceQty.GetValueOrDefault(slot.Reference) + 1;
+            var reference = slots[slotIdx].Reference;
+            perReferenceQty[reference] = perReferenceQty.GetValueOrDefault(reference) + 1;
+        }
+        if (remainingCopies > 0)
+        {
+            var lastReference = slots[^1].Reference;
+            perReferenceQty[lastReference] = perReferenceQty.GetValueOrDefault(lastReference) + remainingCopies;
         }
 
         var result = new List<OwnershipCheckItem>();

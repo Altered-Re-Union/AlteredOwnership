@@ -65,6 +65,8 @@ public record SetAltArtPreferenceModeRequest(AltArtPreferenceMode Mode);
 
 public static class AltArtEndpoints
 {
+    public const int MaxDeckLineQuantity = 100;
+
     public static IEndpointRouteBuilder MapAltArtEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/alt-arts");
@@ -117,10 +119,10 @@ public static class AltArtEndpoints
             await altArts.SetPreferenceModeAsync(userId, request.Mode, ct);
             return Results.NoContent();
         })
-        // Same reasoning as "preferences": must be callable by third-party Bearer
-        // clients (the website's server-side proxy), not just WritePolicy's cookie-only
-        // callers.
-        .RequireAuthorization(AuthConstants.ReadPolicy);
+        // Mutates user state: requires write-collection (Cookie SPA + CSRF or write-enabled
+        // Bearer) or a trusted first-party BFF client (`azp`, e.g. main-site), rejecting
+        // third-party clients carrying only read-collection.
+        .RequireAuthorization(AuthConstants.MutatePolicy);
 
         group.MapPost("resolve-references", async (
             List<string> references,
@@ -166,19 +168,31 @@ public static class AltArtEndpoints
 
             return Results.NoContent();
         })
-        // Lax like boosters-open: this must be callable by third-party Bearer clients
-        // (e.g. alteredcore-website's server-side proxy), which WritePolicy — cookie-only
-        // by design — would always reject with 401 regardless of token scope.
-        .RequireAuthorization(AuthConstants.ReadPolicy);
+        // Mutates user preferences: requires write-collection (Cookie SPA + CSRF or
+        // write-enabled Bearer) or a trusted first-party BFF client (`azp`, e.g. main-site),
+        // rejecting third-party clients carrying only read-collection.
+        .RequireAuthorization(AuthConstants.MutatePolicy);
 
         group.MapPost("apply-to-deck", async (
-            List<OwnershipCheckItem> deck,
+            List<OwnershipCheckItem?> deck,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            var validated = new List<OwnershipCheckItem>(deck.Count);
+            foreach (var item in deck)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.Reference))
+                    return Results.BadRequest("Every deck item must have a non-empty card reference.");
+                if (item.Quantity < 1)
+                    return Results.BadRequest("Quantity must be at least 1.");
+                if (item.Quantity > MaxDeckLineQuantity)
+                    return Results.BadRequest($"Quantity must be at most {MaxDeckLineQuantity}.");
+                validated.Add(item);
+            }
+
             var user = await currentUser.GetOrProvisionAsync(ct);
-            return Results.Ok(await altArts.ApplyToDeckAsync(user.Id, deck, ct));
+            return Results.Ok(await altArts.ApplyToDeckAsync(user.Id, validated, ct));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)
         // Read-only transformation of caller-supplied data, no state change — same

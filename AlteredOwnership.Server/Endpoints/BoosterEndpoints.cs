@@ -98,7 +98,7 @@ public static class BoosterEndpoints
             }).ToList();
 
             return Results.Ok(opened);
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        }).RequireAuthorization(AuthConstants.MutatePolicy);
 
         return routes;
     }
