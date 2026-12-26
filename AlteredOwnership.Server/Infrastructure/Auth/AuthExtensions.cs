@@ -157,6 +157,7 @@ public static class AuthExtensions
                 o.Authority = options.Authority;
                 o.RequireHttpsMetadata = !env.IsDevelopment();
                 o.MapInboundClaims = false;
+                o.TokenValidationParameters.AuthenticationType = AuthConstants.BearerScheme;
                 o.TokenValidationParameters.ValidateAudience = false;
                 o.TokenValidationParameters.NameClaimType = "pseudo";
             });
@@ -165,6 +166,11 @@ public static class AuthExtensions
         services.AddOptions<CookieAuthenticationOptions>(AuthConstants.CookieScheme)
             .Configure<ITicketStore>((co, store) => co.SessionStore = store);
 
+        var trustedWriteClients = (options.TrustedWriteClientIds ?? AuthConstants.DefaultTrustedWriteClientIds)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+
         services.AddAuthorization(opt =>
         {
             // Strict: SPA-only via cookie, must carry write-collection scope.
@@ -172,6 +178,15 @@ public static class AuthExtensions
                 .AddAuthenticationSchemes(AuthConstants.CookieScheme)
                 .RequireAuthenticatedUser()
                 .RequireAssertion(ctx => HasScope(ctx.User, AuthConstants.WriteScope)));
+
+            // User-facing collection mutations (opening boosters, updating alt-art preferences):
+            // requires `write-collection` (Cookie SPA or write-enabled Bearer), OR a validated
+            // Bearer token from a configured trusted first-party client (`azp`, e.g. main-site
+            // BFF) carrying `read-collection`. Blocks third-party read-collection Bearer clients.
+            opt.AddPolicy(AuthConstants.MutatePolicy, p => p
+                .AddAuthenticationSchemes(AuthConstants.CookieScheme, AuthConstants.BearerScheme)
+                .RequireAuthenticatedUser()
+                .RequireAssertion(ctx => CanMutateCollection(ctx.User, trustedWriteClients)));
 
             // Lax: SPA via cookie OR third party with read-collection scope.
             opt.AddPolicy(AuthConstants.ReadPolicy, p => p
@@ -196,8 +211,29 @@ public static class AuthExtensions
         return services;
     }
 
-    private static bool HasScope(System.Security.Claims.ClaimsPrincipal user, string scope) =>
-        user.FindAll("scope")
+    public static bool CanMutateCollection(ClaimsPrincipal user, IReadOnlySet<string> trustedWriteClients)
+    {
+        if (HasScope(user, AuthConstants.WriteScope))
+            return true;
+
+        if (trustedWriteClients.Count == 0)
+            return false;
+
+        // Only trust `azp` from a validated JWT Bearer identity (never a cookie identity),
+        // and require `read-collection` on that same Bearer identity.
+        return user.Identities.Any(identity =>
+            identity.IsAuthenticated
+            && string.Equals(identity.AuthenticationType, AuthConstants.BearerScheme, StringComparison.Ordinal)
+            && identity.FindFirst("azp")?.Value is { Length: > 0 } azp
+            && trustedWriteClients.Contains(azp)
+            && HasScope(identity, AuthConstants.ReadScope));
+    }
+
+    internal static bool HasScope(ClaimsPrincipal user, string scope) =>
+        user.Identities.Any(i => i.IsAuthenticated && HasScope(i, scope));
+
+    private static bool HasScope(ClaimsIdentity identity, string scope) =>
+        identity.FindAll("scope")
             .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             .Contains(scope);
 }

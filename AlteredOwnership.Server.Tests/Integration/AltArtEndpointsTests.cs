@@ -804,4 +804,46 @@ public class AltArtEndpointsTests(OwnershipApiFactory factory) : IClassFixture<O
         Assert.Equal(2, defaultSlots.Count);
         Assert.All(defaultSlots, s => Assert.Equal(LandmarkDefault, s.Reference));
     }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(101)]
+    [InlineData(int.MaxValue)]
+    public async Task ApplyToDeck_rejects_invalid_quantities_with_400(int invalidQuantity)
+    {
+        const string user = "alt-art-invalid-qty-user";
+        var deck = new List<OwnershipCheckItem>
+        {
+            new(LandmarkDefault, 1),
+            new(MonoArt, invalidQuantity),
+        };
+
+        using var response = await ApplyToDeckAsync(user, deck);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApplyToDeck_accepts_max_quantity_and_rejects_blank_or_null_items()
+    {
+        const string user = "alt-art-boundary-qty-user";
+
+        using var okRes = await ApplyToDeckAsync(user, [new OwnershipCheckItem(MonoArt, 100)]);
+        Assert.Equal(System.Net.HttpStatusCode.OK, okRes.StatusCode);
+        var okBody = (await okRes.Content.ReadFromJsonAsync<ApplyToDeckResponse>())!;
+        Assert.Equal(new OwnershipCheckItem(MonoArt, 100), Assert.Single(Assert.Single(okBody.Lines)));
+
+        using var blankRef = await ApplyToDeckAsync(user, [new OwnershipCheckItem("   ", 1)]);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, blankRef.StatusCode);
+
+        using var nullReq = new HttpRequestMessage(HttpMethod.Post, "/api/alt-arts/apply-to-deck")
+        {
+            Content = new StringContent("[null]", Encoding.UTF8, "application/json"),
+        };
+        nullReq.Headers.Add(TestAuthHandler.UserHeader, user);
+        using var nullRes = await _client.SendAsync(nullReq);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, nullRes.StatusCode);
+    }
 }
