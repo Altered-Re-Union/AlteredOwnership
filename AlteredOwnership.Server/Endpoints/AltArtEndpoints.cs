@@ -56,9 +56,10 @@ public record SetAltArtPreferenceRequest(
 public record ApplyToDeckResponse(
     IReadOnlyList<IReadOnlyList<OwnershipCheckItem>> Lines, IReadOnlyList<OwnershipCheckItem> Tokens);
 
-// Whether this player's alt-art choices for regular cards are Global (auto-applied
-// everywhere, see AltArtPreferenceMode) or PerDeck (chosen individually in the
-// deckbuilder, the default).
+// Deprecated legacy preference-mode payloads retained for backwards compatibility with
+// GET/PUT /api/alt-arts/preference-mode. The mode is still persisted on the user row,
+// but POST /api/alt-arts/apply-to-deck ignores it in favor of per-line `pinned` flags
+// (see AltArtService.ApplyToDeckAsync).
 public record AltArtPreferenceModeResponse(AltArtPreferenceMode Mode);
 
 public record SetAltArtPreferenceModeRequest(AltArtPreferenceMode Mode);
@@ -104,6 +105,9 @@ public static class AltArtEndpoints
         .RequireAuthorization(AuthConstants.ReadPolicy)
         .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
+        // Deprecated legacy preference-mode endpoints: retained for API compatibility and
+        // still persisted on Users.AltArtPreferenceMode, while apply-to-deck now uses
+        // per-line `pinned` flags instead of a player-wide mode.
         group.MapGet("preference-mode", async (
             CurrentUserAccessor currentUser,
             AltArtService altArts,

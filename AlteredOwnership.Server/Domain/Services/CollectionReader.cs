@@ -50,6 +50,7 @@ public class CollectionReader(OwnershipDbContext db)
                 Mountain = x.card != null ? x.card.Mountain : null,
                 Ocean = x.card != null ? x.card.Ocean : null,
             })
+            .OrderBy(x => x.CardReference)
             .AsNoTracking()
             .ToListAsync(ct);
 

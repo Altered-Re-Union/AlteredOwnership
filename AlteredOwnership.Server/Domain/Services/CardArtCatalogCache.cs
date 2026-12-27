@@ -61,7 +61,14 @@ public sealed class CardArtCatalogCache(IServiceScopeFactory scopes)
             // the load still completes for everyone else.
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<OwnershipDbContext>();
-            var rows = await db.CardArtCatalog.AsNoTracking().ToListAsync();
+            var rows = await db.CardArtCatalog
+                .OrderBy(c => c.FamilyId)
+                .ThenBy(c => c.Faction)
+                .ThenBy(c => c.Rarity)
+                .ThenBy(c => c.SortOrder)
+                .ThenBy(c => c.Reference)
+                .AsNoTracking()
+                .ToListAsync();
             return new CardArtCatalogSnapshot(rows);
         }
         catch
