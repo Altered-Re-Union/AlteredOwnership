@@ -89,7 +89,7 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
                 g.Representative.FamilyId, g.Representative.Faction, g.Representative.Rarity, opts, slots);
         }).ToList();
 
-        return new AltArtSearchResult(page.Select(ToFamilyResponse).ToList(), options, skip + take < totalCount);
+        return new AltArtSearchResult(page.Select(ToFamilyResponse).ToList(), options, (long)skip + take < totalCount);
     }
 
     private static AltArtFamilyResponse ToFamilyResponse(AltArtGroup g) => new(

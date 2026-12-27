@@ -67,13 +67,13 @@ public static class RewardEvent
         foreach (var item in payload.Cards)
         {
             if (item.Quantity <= 0) continue;
-            state.Cards[item.Reference] = state.Cards.GetValueOrDefault(item.Reference) + item.Quantity;
+            state.Cards[item.Reference] = checked(state.Cards.GetValueOrDefault(item.Reference) + item.Quantity);
         }
 
         foreach (var booster in payload.Boosters)
         {
             if (booster.Quantity <= 0) continue;
-            state.Boosters[booster.BoosterTypeKey] = state.Boosters.GetValueOrDefault(booster.BoosterTypeKey) + booster.Quantity;
+            state.Boosters[booster.BoosterTypeKey] = checked(state.Boosters.GetValueOrDefault(booster.BoosterTypeKey) + booster.Quantity);
         }
     }
 

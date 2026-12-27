@@ -27,9 +27,11 @@ public class RewardService(EventAppender appender, OwnershipDbContext db, Projec
     {
         try
         {
+            // Lock targets in deterministic Guid order so concurrent multi-user batches cannot deadlock.
+            var orderedUserIds = userIds.Distinct().OrderBy(id => id).ToList();
             await appender.RunInTransactionAsync(async (batch, c) =>
             {
-                foreach (var userId in userIds)
+                foreach (var userId in orderedUserIds)
                     await AppendRewardAsync(batch, userId, fixedCards, boosterGrants, acquiredFrom, c);
             }, ct);
         }

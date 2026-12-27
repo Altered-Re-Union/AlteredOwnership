@@ -220,6 +220,8 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+app.UseMiddleware<NullByteRejectionMiddleware>();
+
 app.UseOutputCache();
 
 app.MapAuthEndpoints();

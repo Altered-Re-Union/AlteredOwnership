@@ -235,6 +235,46 @@ public class MutationAuthorizationTests(MutationAuthorizationTests.RealPolicyApi
     }
 
     [Fact]
+    public async Task Collection_import_enforces_auth_before_415_content_type_check()
+    {
+        // Unauthenticated non-multipart request must return 401 (not 415 Unsupported Media Type).
+        using var unauthJson = await _client.PostAsJsonAsync("/api/collection/import", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthJson.StatusCode);
+
+        using var unauthEmpty = await _client.PostAsync("/api/collection/import", content: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthEmpty.StatusCode);
+
+        // Bearer-only non-multipart request must return 401 (Cookie scheme required), not 415.
+        using var bearerJson = BearerRequest(
+            HttpMethod.Post, "/api/collection/import", $"{AuthConstants.ReadScope} {AuthConstants.WriteScope}", "main-site",
+            body: new { });
+        using var bearerJsonRes = await _client.SendAsync(bearerJson);
+        Assert.Equal(HttpStatusCode.Unauthorized, bearerJsonRes.StatusCode);
+
+        // Cookie with only read-collection must return 403 Forbidden (not 415).
+        const string user = "import-auth-order-user";
+        var fullScope = $"{AuthConstants.ReadScope} {AuthConstants.WriteScope}";
+        var csrf = await FetchCookieCsrfAsync(_client, fullScope, user);
+
+        using var readOnlyCookie = CookieRequest(
+            HttpMethod.Post, "/api/collection/import", AuthConstants.ReadScope, csrf, body: new { }, user: user);
+        using var readOnlyCookieRes = await _client.SendAsync(readOnlyCookie);
+        Assert.Equal(HttpStatusCode.Forbidden, readOnlyCookieRes.StatusCode);
+
+        // Cookie with write-collection but missing CSRF must still be rejected with 400.
+        using var noCsrfJson = CookieRequest(
+            HttpMethod.Post, "/api/collection/import", fullScope, csrfToken: null, body: new { }, user: user);
+        using var noCsrfJsonRes = await _client.SendAsync(noCsrfJson);
+        Assert.Equal(HttpStatusCode.BadRequest, noCsrfJsonRes.StatusCode);
+
+        // Cookie with write-collection + valid CSRF + wrong Content-Type finally returns 415.
+        using var authedJson = CookieRequest(
+            HttpMethod.Post, "/api/collection/import", fullScope, csrf, body: new { }, user: user);
+        using var authedJsonRes = await _client.SendAsync(authedJson);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, authedJsonRes.StatusCode);
+    }
+
+    [Fact]
     public async Task Bearer_with_write_collection_scope_is_allowed_on_mutating_endpoints()
     {
         using var modeReq = BearerRequest(

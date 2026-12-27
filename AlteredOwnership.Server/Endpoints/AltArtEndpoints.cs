@@ -66,6 +66,7 @@ public record SetAltArtPreferenceModeRequest(AltArtPreferenceMode Mode);
 public static class AltArtEndpoints
 {
     public const int MaxDeckLineQuantity = 100;
+    public const int MaxBatchItems = 500;
 
     public static IEndpointRouteBuilder MapAltArtEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -140,6 +141,8 @@ public static class AltArtEndpoints
         {
             if (references is null)
                 return Results.BadRequest("A list of card references is required.");
+            if (references.Count > MaxBatchItems)
+                return Results.BadRequest($"At most {MaxBatchItems} card references may be resolved per request.");
 
             var validated = new List<string>(references.Count);
             foreach (var reference in references)
@@ -162,6 +165,8 @@ public static class AltArtEndpoints
         {
             if (keys is null)
                 return Results.BadRequest("A list of group keys is required.");
+            if (keys.Count > MaxBatchItems)
+                return Results.BadRequest($"At most {MaxBatchItems} group keys may be requested per request.");
 
             var validated = new List<AltArtGroupKey>(keys.Count);
             foreach (var key in keys)
@@ -220,6 +225,8 @@ public static class AltArtEndpoints
         {
             if (deck is null)
                 return Results.BadRequest("A deck item list is required.");
+            if (deck.Count > MaxBatchItems)
+                return Results.BadRequest($"At most {MaxBatchItems} deck items may be submitted per request.");
 
             var validated = new List<OwnershipCheckItem>(deck.Count);
             foreach (var item in deck)

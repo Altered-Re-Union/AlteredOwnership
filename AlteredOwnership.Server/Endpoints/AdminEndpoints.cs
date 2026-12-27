@@ -15,12 +15,12 @@ public record SetUserRoleRequest(UserRole Role);
 
 public record BoosterTypeResponse(string Key, string Name);
 
-public record CardGrant(string CardReference, int Quantity);
+public record CardGrant(string? CardReference, int Quantity);
 
-public record BoosterGrant(string BoosterTypeKey, int Quantity);
+public record BoosterGrant(string? BoosterTypeKey, int Quantity);
 
 public record RewardBatchRequest(
-    List<string> KeycloakUserIds, string AcquiredFrom, List<CardGrant> Cards, List<BoosterGrant> Boosters);
+    List<string?>? KeycloakUserIds, string? AcquiredFrom, List<CardGrant?>? Cards, List<BoosterGrant?>? Boosters);
 
 public static class AdminEndpoints
 {
@@ -129,30 +129,78 @@ public static class AdminEndpoints
         // none of it did. One RewardEvent per target, holding every card and booster
         // grant from this request together (see RewardService.RewardBatchAsync).
         group.MapPost("rewards", async (
-            RewardBatchRequest request,
+            RewardBatchRequest? request,
             UserProvisioningService provisioning,
             RewardService rewards,
             OwnershipDbContext db,
             CancellationToken ct) =>
         {
-            var targetIds = request.KeycloakUserIds.Distinct().ToList();
+            if (request is null)
+                return Results.BadRequest("Request body is required.");
+            if (string.IsNullOrWhiteSpace(request.AcquiredFrom))
+                return Results.BadRequest("acquiredFrom is required.");
+            if (request.KeycloakUserIds is null || request.Cards is null || request.Boosters is null)
+                return Results.BadRequest("keycloakUserIds, cards, and boosters are required.");
+
+            if (request.KeycloakUserIds.Any(string.IsNullOrWhiteSpace))
+                return Results.BadRequest("Every target keycloakUserId must be non-empty.");
+            var targetIds = request.KeycloakUserIds
+                .Select(id => id!.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
             if (targetIds.Count == 0)
                 return Results.BadRequest("At least one target is required.");
+
             if (request.Cards.Count == 0 && request.Boosters.Count == 0)
                 return Results.BadRequest("At least one card or booster grant is required.");
-            if (request.Cards.Any(c => c.Quantity < 1) || request.Boosters.Any(b => b.Quantity < 1))
-                return Results.BadRequest("Quantity must be at least 1.");
-            if (request.Cards.Any(c => CardReferenceParser.IsUnique(c.CardReference) && c.Quantity != 1))
-                return Results.BadRequest("A unique card can only be given with quantity 1.");
-            var unknownBoosterType = request.Boosters.FirstOrDefault(b => BoosterCatalog.Find(b.BoosterTypeKey) is null);
-            if (unknownBoosterType is not null)
-                return Results.BadRequest($"Unknown booster type '{unknownBoosterType.BoosterTypeKey}'.");
+
+            var validatedCards = new List<(string CardReference, int Quantity)>(request.Cards.Count);
+            var cardTotals = new Dictionary<string, long>(StringComparer.Ordinal);
+            long totalCardsRequested = 0;
+            foreach (var card in request.Cards)
+            {
+                if (card is null || string.IsNullOrWhiteSpace(card.CardReference))
+                    return Results.BadRequest("Every card grant must specify a non-empty cardReference.");
+                if (card.Quantity < 1)
+                    return Results.BadRequest("Quantity must be at least 1.");
+
+                var nextPerCard = cardTotals.GetValueOrDefault(card.CardReference) + card.Quantity;
+                totalCardsRequested += card.Quantity;
+                if (nextPerCard > int.MaxValue || totalCardsRequested > int.MaxValue)
+                    return Results.BadRequest("Total card grant quantity exceeds maximum allowed.");
+                if (CardReferenceParser.IsUnique(card.CardReference) && nextPerCard != 1)
+                    return Results.BadRequest("A unique card can only be given with quantity 1.");
+
+                cardTotals[card.CardReference] = nextPerCard;
+                validatedCards.Add((card.CardReference, card.Quantity));
+            }
+
+            var validatedBoosters = new List<(string BoosterTypeKey, int Quantity)>(request.Boosters.Count);
+            var boosterTotals = new Dictionary<string, long>(StringComparer.Ordinal);
+            long totalBoostersRequested = 0;
+            foreach (var booster in request.Boosters)
+            {
+                if (booster is null || string.IsNullOrWhiteSpace(booster.BoosterTypeKey))
+                    return Results.BadRequest("Every booster grant must specify a non-empty boosterTypeKey.");
+                if (booster.Quantity < 1)
+                    return Results.BadRequest("Quantity must be at least 1.");
+                if (BoosterCatalog.Find(booster.BoosterTypeKey) is null)
+                    return Results.BadRequest($"Unknown booster type '{booster.BoosterTypeKey}'.");
+
+                var nextPerBooster = boosterTotals.GetValueOrDefault(booster.BoosterTypeKey) + booster.Quantity;
+                totalBoostersRequested += booster.Quantity;
+                if (nextPerBooster > int.MaxValue || totalBoostersRequested > int.MaxValue)
+                    return Results.BadRequest("Total booster grant quantity exceeds maximum allowed.");
+
+                boosterTotals[booster.BoosterTypeKey] = nextPerBooster;
+                validatedBoosters.Add((booster.BoosterTypeKey, booster.Quantity));
+            }
 
             // Every given reference must be a real printing — either a unique (stock
             // ledger) or a non-unique one (art catalog, which covers base art too, not
             // just alternates) — otherwise a typo would silently create an unownable
             // card instead of failing loudly.
-            var cardReferences = request.Cards.Select(c => c.CardReference).Distinct().ToList();
+            var cardReferences = cardTotals.Keys.ToList();
             if (cardReferences.Count > 0)
             {
                 var knownReferences = await db.UniqueCardStock
@@ -167,7 +215,7 @@ public static class AdminEndpoints
                     return Results.BadRequest($"Unknown card reference(s): {string.Join(", ", unknownReferences)}.");
             }
 
-            var userIds = new List<Guid>();
+            var userIds = new List<Guid>(targetIds.Count);
             foreach (var keycloakId in targetIds)
             {
                 try
@@ -185,9 +233,13 @@ public static class AdminEndpoints
             {
                 await rewards.RewardBatchAsync(
                     userIds,
-                    request.Cards.Select(c => (c.CardReference, c.Quantity)).ToList(),
-                    request.Boosters.Select(b => (b.BoosterTypeKey, b.Quantity)).ToList(),
-                    request.AcquiredFrom, ct);
+                    validatedCards,
+                    validatedBoosters,
+                    request.AcquiredFrom.Trim(), ct);
+            }
+            catch (OverflowException)
+            {
+                return Results.BadRequest("Granted quantity would overflow the target's inventory.");
             }
             catch (DuplicateUniquesException ex)
             {

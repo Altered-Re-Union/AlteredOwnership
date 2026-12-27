@@ -15,6 +15,8 @@ public record OpenedCardResponse(string CardReference, string? Name, string? Ima
 
 public static class BoosterEndpoints
 {
+    public const int MaxOpenQuantity = 100;
+
     public static IEndpointRouteBuilder MapBoosterEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/boosters");
@@ -41,7 +43,7 @@ public static class BoosterEndpoints
         // booster or per card.
         group.MapPost("{boosterTypeKey}/open", async (
             string boosterTypeKey,
-            OpenBoosterRequest request,
+            OpenBoosterRequest? request,
             string? locale,
             CurrentUserAccessor currentUser,
             BoosterService boosters,
@@ -49,8 +51,8 @@ public static class BoosterEndpoints
             CardMetadataBackfiller backfiller,
             CancellationToken ct) =>
         {
-            if (request.Quantity < 1)
-                return Results.BadRequest("Quantity must be at least 1.");
+            if (request is null || request.Quantity < 1 || request.Quantity > MaxOpenQuantity)
+                return Results.BadRequest($"Quantity must be between 1 and {MaxOpenQuantity}.");
 
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
 

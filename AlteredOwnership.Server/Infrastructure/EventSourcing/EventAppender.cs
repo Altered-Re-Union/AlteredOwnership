@@ -59,12 +59,31 @@ public class EventAppender(OwnershipDbContext db, TimeProvider time)
 public class EventBatch(OwnershipDbContext db, TimeProvider time)
 {
     private readonly Dictionary<Guid, List<OwnershipEvent>> _historyByUser = new();
+    private readonly HashSet<Guid> _lockedUsers = [];
+
+    // Serializes all event-history reads and appends for one user across concurrent
+    // transactions (e.g. parallel booster opens, concurrent reward grants, or imports)
+    // using a transaction-scoped PostgreSQL advisory lock, matching AltArtService.
+    public async Task LockUserAsync(Guid userId, CancellationToken ct)
+    {
+        if (!_lockedUsers.Add(userId))
+            return;
+
+        if (db.Database.IsNpgsql())
+        {
+            var lockKey = $"ownership-events:{userId:N}";
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0::bigint))", ct);
+        }
+    }
 
     public async Task AppendAsync(
         OwnershipEvent newEvent,
         Func<ProjectionState, CancellationToken, Task> reconcileProjectionAsync,
         CancellationToken ct)
     {
+        await LockUserAsync(newEvent.UserId, ct);
+
         if (!_historyByUser.TryGetValue(newEvent.UserId, out var history))
         {
             history = await db.OwnershipEvents
