@@ -88,11 +88,14 @@ public static class AdminEndpoints
 
         group.MapPost("users/{keycloakId}/role", async (
             string keycloakId,
-            SetUserRoleRequest request,
+            SetUserRoleRequest? request,
             UserProvisioningService provisioning,
             OwnershipDbContext db,
             CancellationToken ct) =>
         {
+            if (request is null || !Enum.IsDefined(request.Role))
+                return Results.BadRequest("Invalid role.");
+
             try
             {
                 var userId = await provisioning.ResolveOrCreateAsync(keycloakId, ct);

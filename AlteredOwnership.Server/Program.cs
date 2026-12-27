@@ -110,7 +110,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 
 // CORS: open for third-party API consumers (Bearer + read-collection scope only).
 // Cookie-protected endpoints stay same-origin: no Access-Control-Allow-Credentials.
-builder.Services.AddCors(o => o.AddPolicy("PublicReadApi", p => p
+builder.Services.AddCors(o => o.AddPolicy(AuthConstants.PublicReadCorsPolicy, p => p
     .AllowAnyOrigin()
     .AllowAnyHeader()
     .WithMethods("GET")));
@@ -178,6 +178,7 @@ if (app.Environment.IsDevelopment())
     await db.Database.MigrateAsync();
 }
 
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 

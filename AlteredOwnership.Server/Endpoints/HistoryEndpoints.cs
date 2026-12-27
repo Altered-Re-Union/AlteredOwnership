@@ -18,7 +18,9 @@ public static class HistoryEndpoints
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
             return Results.Ok(await reader.ListAsync(userId, loc, ct));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         group.MapGet("{eventId:long}", async (
             long eventId,
@@ -31,7 +33,9 @@ public static class HistoryEndpoints
             var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
             var detail = await reader.GetDetailAsync(userId, eventId, loc, ct);
             return detail is null ? Results.NotFound() : Results.Ok(detail);
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         return routes;
     }

@@ -26,6 +26,9 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
 
     public async Task SetPreferenceModeAsync(Guid userId, AltArtPreferenceMode mode, CancellationToken ct)
     {
+        if (!Enum.IsDefined(mode))
+            throw new InvalidAltArtRequestException("Invalid preference mode.");
+
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
         user.AltArtPreferenceMode = mode;
         await db.SaveChangesAsync(ct);
@@ -226,6 +229,14 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
 
     public async Task SetPreferenceAsync(Guid userId, SetAltArtPreferenceRequest request, CancellationToken ct)
     {
+        if (request is null
+            || string.IsNullOrWhiteSpace(request.Faction)
+            || string.IsNullOrWhiteSpace(request.Rarity)
+            || request.SlotReferences is null)
+        {
+            throw new InvalidAltArtRequestException("familyId, faction, rarity, and slotReferences are required.");
+        }
+
         var groupRows = await db.CardArtCatalog
             .Where(c => c.FamilyId == request.FamilyId && c.Faction == request.Faction && c.Rarity == request.Rarity)
             .AsNoTracking()

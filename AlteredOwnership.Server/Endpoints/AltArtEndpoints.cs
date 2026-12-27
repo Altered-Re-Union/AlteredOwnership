@@ -79,7 +79,9 @@ public static class AltArtEndpoints
         {
             var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
             return Results.Ok(await altArts.GetFamiliesAsync(query, loc, ct));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         group.MapGet("search", async (
             AltArtFamilyQuery query,
@@ -97,7 +99,9 @@ public static class AltArtEndpoints
                 userId, query, loc, hideNonChoices ?? false,
                 skip: Math.Max(skip ?? 0, 0), take: Math.Clamp(take ?? 25, 1, 100), ct);
             return Results.Ok(result);
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         group.MapGet("preference-mode", async (
             CurrentUserAccessor currentUser,
@@ -107,14 +111,19 @@ public static class AltArtEndpoints
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             var mode = await altArts.GetPreferenceModeAsync(userId, ct);
             return Results.Ok(new AltArtPreferenceModeResponse(mode));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         group.MapPut("preference-mode", async (
-            SetAltArtPreferenceModeRequest request,
+            SetAltArtPreferenceModeRequest? request,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (request is null || !Enum.IsDefined(request.Mode))
+                return Results.BadRequest("Invalid preference mode.");
+
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             await altArts.SetPreferenceModeAsync(userId, request.Mode, ct);
             return Results.NoContent();
@@ -125,33 +134,63 @@ public static class AltArtEndpoints
         .RequireAuthorization(AuthConstants.MutatePolicy);
 
         group.MapPost("resolve-references", async (
-            List<string> references,
+            List<string?>? references,
             AltArtService altArts,
             CancellationToken ct) =>
         {
-            return Results.Ok(await altArts.ResolveReferencesAsync(references, ct));
+            if (references is null)
+                return Results.BadRequest("A list of card references is required.");
+
+            var validated = new List<string>(references.Count);
+            foreach (var reference in references)
+            {
+                if (string.IsNullOrWhiteSpace(reference))
+                    return Results.BadRequest("Every card reference must be non-empty.");
+                validated.Add(reference);
+            }
+
+            return Results.Ok(await altArts.ResolveReferencesAsync(validated, ct));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)
         .DisableAntiforgery();
 
         group.MapPost("options", async (
-            List<AltArtGroupKey> keys,
+            List<AltArtGroupKey?>? keys,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (keys is null)
+                return Results.BadRequest("A list of group keys is required.");
+
+            var validated = new List<AltArtGroupKey>(keys.Count);
+            foreach (var key in keys)
+            {
+                if (key is null || string.IsNullOrWhiteSpace(key.Faction) || string.IsNullOrWhiteSpace(key.Rarity))
+                    return Results.BadRequest("Every group key must specify non-empty faction and rarity.");
+                validated.Add(key);
+            }
+
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
-            return Results.Ok(await altArts.GetOptionsAsync(userId, keys, ct));
+            return Results.Ok(await altArts.GetOptionsAsync(userId, validated, ct));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)
         .DisableAntiforgery();
 
         group.MapPut("preferences", async (
-            SetAltArtPreferenceRequest request,
+            SetAltArtPreferenceRequest? request,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (request is null
+                || string.IsNullOrWhiteSpace(request.Faction)
+                || string.IsNullOrWhiteSpace(request.Rarity)
+                || request.SlotReferences is null)
+            {
+                return Results.BadRequest("familyId, faction, rarity, and slotReferences are required.");
+            }
+
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             try
             {
@@ -174,11 +213,14 @@ public static class AltArtEndpoints
         .RequireAuthorization(AuthConstants.MutatePolicy);
 
         group.MapPost("apply-to-deck", async (
-            List<OwnershipCheckItem?> deck,
+            List<OwnershipCheckItem?>? deck,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (deck is null)
+                return Results.BadRequest("A deck item list is required.");
+
             var validated = new List<OwnershipCheckItem>(deck.Count);
             foreach (var item in deck)
             {

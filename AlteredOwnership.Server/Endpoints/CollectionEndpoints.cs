@@ -57,16 +57,37 @@ public static class CollectionEndpoints
             await backfiller.BackfillAsync(userId, ct);
             var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
             return Results.Ok(await reader.GetCollectionAsync(userId, query, loc, ct));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         group.MapPost("verify-ownership", async (
-            List<OwnershipCheckItem> items,
+            List<OwnershipCheckItem?>? items,
             CurrentUserAccessor currentUser,
             OwnershipVerifier verifier,
             CancellationToken ct) =>
         {
+            if (items is null)
+                return Results.BadRequest("A list of items is required.");
+
+            var validated = new List<OwnershipCheckItem>(items.Count);
+            var totalsByRef = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var item in items)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.Reference))
+                    return Results.BadRequest("Every item must have a non-empty card reference.");
+                if (item.Quantity < 1)
+                    return Results.BadRequest("Quantity must be at least 1.");
+
+                var nextTotal = totalsByRef.GetValueOrDefault(item.Reference) + item.Quantity;
+                if (nextTotal > int.MaxValue)
+                    return Results.BadRequest($"Total requested quantity for '{item.Reference}' exceeds maximum allowed.");
+                totalsByRef[item.Reference] = nextTotal;
+                validated.Add(item);
+            }
+
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
-            return Results.Ok(await verifier.VerifyAsync(userId, items, ct));
+            return Results.Ok(await verifier.VerifyAsync(userId, validated, ct));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)
         // Read-only check, no state change: exempt from the global CSRF gate so the SPA

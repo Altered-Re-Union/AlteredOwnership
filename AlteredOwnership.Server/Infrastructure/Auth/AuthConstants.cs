@@ -23,6 +23,8 @@ public static class AuthConstants
     public const string ReadScope = "read-collection";
     public const string WriteScope = "write-collection";
 
+    public const string PublicReadCorsPolicy = "PublicReadApi";
+
     public static readonly string[] DefaultTrustedWriteClientIds = ["main-site"];
 
     public const string SilentLoginPropertyKey = ".silent";

@@ -32,7 +32,9 @@ public static class BoosterEndpoints
                 var type = BoosterCatalog.Find(b.BoosterTypeKey);
                 return new BoosterInventoryResponse(b.BoosterTypeKey, type?.Name ?? b.BoosterTypeKey, type?.ImagePath, b.Quantity);
             }));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         // Opens `quantity` boosters of one type in a single action — see
         // BoosterService.OpenAsync for why this is always one event, never one per
