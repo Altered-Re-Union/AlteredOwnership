@@ -1,11 +1,12 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace AlteredOwnership.Server.Infrastructure.Hosting;
 
 /// <summary>
-/// Rejects NUL bytes (<c>\0</c> / <c>%00</c> / JSON <c>\u0000</c>) in paths, query parameters, and
-/// JSON request bodies with 400 Bad Request before handlers hit PostgreSQL (which rejects NUL with 22021).
+/// Rejects text PostgreSQL cannot store with 400 Bad Request, before a handler reads it: NUL (<c>\0</c> / <c>%00</c> / JSON
+/// <c>\u0000</c>) in paths, query parameters and JSON bodies, and invalid Unicode (broken UTF-8, lone surrogates) in bodies.
 /// Multipart / binary uploads (e.g. collection zip import) skip body scanning.
 /// </summary>
 public sealed class NullByteRejectionMiddleware(RequestDelegate next)
@@ -21,7 +22,7 @@ public sealed class NullByteRejectionMiddleware(RequestDelegate next)
     {
         if (HasNullInPathOrQuery(context.Request) || await HasNullInJsonBodyAsync(context))
         {
-            await Results.BadRequest("Null bytes are not allowed.").ExecuteAsync(context);
+            await Results.BadRequest("Null bytes and invalid Unicode are not allowed.").ExecuteAsync(context);
             return;
         }
 
@@ -66,7 +67,7 @@ public sealed class NullByteRejectionMiddleware(RequestDelegate next)
             ? segment.AsSpan()
             : buffer.ToArray().AsSpan();
 
-        return ContainsNullInJsonPayload(span);
+        return ContainsInvalidText(span);
     }
 
     internal static bool IsJsonContentType(string? contentType)
@@ -80,12 +81,12 @@ public sealed class NullByteRejectionMiddleware(RequestDelegate next)
             || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static bool ContainsNullInJsonPayload(ReadOnlySpan<byte> utf8)
+    internal static bool ContainsInvalidText(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.IndexOf((byte)0) >= 0)
+        if (utf8.IndexOf((byte)0) >= 0 || !Utf8.IsValid(utf8))
             return true;
 
-        // Fast path: in JSON, only \uXXXX escapes can decode to U+0000 when no raw 0x00 byte is present.
+        // Fast path: in valid UTF-8, only \uXXXX escapes can decode to U+0000 or to a lone surrogate.
         if (utf8.IndexOf("\\u"u8) < 0)
             return false;
 
@@ -100,6 +101,11 @@ public sealed class NullByteRejectionMiddleware(RequestDelegate next)
                         return true;
                 }
             }
+        }
+        catch (InvalidOperationException)
+        {
+            // An escape that is half of a surrogate pair ("\ud800"): GetString() throws, and so would any handler reading it.
+            return true;
         }
         catch (JsonException)
         {

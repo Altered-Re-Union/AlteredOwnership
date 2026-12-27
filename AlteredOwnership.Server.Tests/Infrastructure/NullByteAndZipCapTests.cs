@@ -37,16 +37,20 @@ public class NullByteAndZipCapTests
     [InlineData("""{"bad\u0000key":"ok"}""", true)]
     [InlineData("""{"a":"literal \\u0000 text"}""", false)]
     [InlineData("""{"a":"normal string"}""", false)]
+    [InlineData("""{"a":"half a pair \ud800"}""", true)]
+    [InlineData("""{"\udc00":"half a pair in a key"}""", true)]
+    [InlineData("""{"a":"\ud83c\udccf"}""", false)]
     [InlineData("{malformed json", false)]
-    public void ContainsNullInJsonPayload_detects_null_escapes_without_false_positives(string json, bool expected)
+    public void ContainsInvalidText_detects_nulls_and_lone_surrogates_without_false_positives(string json, bool expected)
     {
-        Assert.Equal(expected, NullByteRejectionMiddleware.ContainsNullInJsonPayload(Encoding.UTF8.GetBytes(json)));
+        Assert.Equal(expected, NullByteRejectionMiddleware.ContainsInvalidText(Encoding.UTF8.GetBytes(json)));
     }
 
     [Fact]
-    public void ContainsNullInJsonPayload_detects_raw_zero_byte()
+    public void ContainsInvalidText_detects_raw_zero_byte_and_broken_utf8()
     {
-        Assert.True(NullByteRejectionMiddleware.ContainsNullInJsonPayload(Encoding.UTF8.GetBytes("{\"a\":\"x\0y\"}")));
+        Assert.True(NullByteRejectionMiddleware.ContainsInvalidText(Encoding.UTF8.GetBytes("{\"a\":\"x\0y\"}")));
+        Assert.True(NullByteRejectionMiddleware.ContainsInvalidText([.. "{\"a\":\""u8, 0xFF, 0xFE, .. "\"}"u8]));
     }
 
     private sealed class NonSeekableStream(byte[] data) : Stream
