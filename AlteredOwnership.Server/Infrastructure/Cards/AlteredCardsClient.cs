@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AlteredOwnership.Server.Infrastructure.Cards;
 
@@ -40,8 +41,13 @@ public sealed class AlteredCardsClient(HttpClient http) : IAlteredCardsClient
 public sealed record CardDto
 {
     public string Reference { get; init; } = default!;
+
+    [JsonConverter(typeof(LanguageMapConverter))]
     public Dictionary<string, string>? Name { get; init; }
+
+    [JsonConverter(typeof(LanguageMapConverter))]
     public Dictionary<string, string>? ImagePath { get; init; }
+
     public RefValue? Set { get; init; }
     public FactionValue? Faction { get; init; }
     public RefValue? Rarity { get; init; }
@@ -60,3 +66,42 @@ public sealed record CardDto
 public sealed record RefValue(string? Reference);
 
 public sealed record FactionValue(string? Code);
+
+// Reads a language-keyed map. The catalog API is PHP: an empty map comes back as `[]`, not
+// `{}` — e.g. `"imagePath": []` for the EOLETOP alt art heroes, which have no image there.
+// Without this, that one card fails the deserialization of its whole batch, and the hourly
+// backfill — which batches the missing cards of every user together — never gets past it.
+public sealed class LanguageMapConverter : JsonConverter<Dictionary<string, string>>
+{
+    public override Dictionary<string, string> Read(
+        ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var map = new Dictionary<string, string>();
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return map;
+        }
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var language = reader.GetString()!;
+            reader.Read();
+            if (reader.TokenType == JsonTokenType.String)
+                map[language] = reader.GetString()!;
+            else
+                reader.Skip();
+        }
+
+        return map;
+    }
+
+    public override void Write(
+        Utf8JsonWriter writer, Dictionary<string, string> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach (var (language, text) in value)
+            writer.WriteString(language, text);
+        writer.WriteEndObject();
+    }
+}
