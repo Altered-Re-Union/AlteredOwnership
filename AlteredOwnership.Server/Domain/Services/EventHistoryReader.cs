@@ -40,7 +40,7 @@ public class EventHistoryReader(OwnershipDbContext db)
             .OrderByDescending(e => e.UserEventId)
             .ToListAsync(ct);
 
-        var descriptions = events.Select(EventDescriber.Describe).ToList();
+        var descriptions = events.Select(e => EventDescriber.Describe(e, locale)).ToList();
         var catalog = await LoadCatalogAsync(
             descriptions.SelectMany(d => d.Items).Where(i => i.Kind == EventItemKind.Card)
                 .Select(i => i.Reference).Distinct().ToList(), ct);
@@ -67,7 +67,7 @@ public class EventHistoryReader(OwnershipDbContext db)
         var evt = await db.OwnershipEvents.FirstOrDefaultAsync(e => e.UserId == userId && e.Id == eventId, ct);
         if (evt is null) return null;
 
-        var description = EventDescriber.Describe(evt);
+        var description = EventDescriber.Describe(evt, locale);
         var catalog = await LoadCatalogAsync(
             description.Items.Where(i => i.Kind == EventItemKind.Card).Select(i => i.Reference).Distinct().ToList(), ct);
 
@@ -88,7 +88,7 @@ public class EventHistoryReader(OwnershipDbContext db)
         if (item.Kind == EventItemKind.Booster)
         {
             var boosterType = BoosterCatalog.Find(item.Reference);
-            return new EventCardPreview(item.Reference, item.Quantity, boosterType?.Name, boosterType?.ImagePath, false, true);
+            return new EventCardPreview(item.Reference, item.Quantity, boosterType?.Name.For(locale), boosterType?.ImagePath, false, true);
         }
 
         var card = catalog.GetValueOrDefault(item.Reference);

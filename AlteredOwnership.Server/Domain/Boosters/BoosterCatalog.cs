@@ -13,7 +13,7 @@ namespace AlteredOwnership.Server.Domain.Boosters;
 // each booster draws from it with probability RareAltArtChance (0..1), and from
 // AltArtReferences otherwise — still a uniform pick within whichever pool is chosen.
 public record BoosterType(
-    string Key, string Name, string? Set, string? Faction, string? ImagePath,
+    string Key, LocalizedText Name, string? Set, string? Faction, string? ImagePath,
     IReadOnlyList<string>? AltArtReferences = null,
     IReadOnlyList<string>? RareAltArtReferences = null,
     double RareAltArtChance = 0)
@@ -41,27 +41,27 @@ public static class BoosterCatalog
     // a faction-scoped pool.
     public static readonly IReadOnlyList<BoosterType> All =
     [
-        new("UNIQUE_RANDOM", "Unique aléatoire", null, null, "/img/boosters/unique-random.webp"),
-        new("UNIQUE_RANDOM_ALIZE", "Unique aléatoire Trial by Frost", "ALIZE", null, "/img/boosters/unique-random-alize.webp"),
-        new("UNIQUE_RANDOM_BISE", "Unique aléatoire Whispers from the Maze", "BISE", null, "/img/boosters/unique-random-bise.webp"),
-        new("UNIQUE_RANDOM_CORE", "Unique aléatoire Beyond the Gates", "CORE", null, "/img/boosters/unique-random-core.webp"),
-        new("UNIQUE_RANDOM_COREKS", "Unique aléatoire Beyond the Gates - KS Edition", "COREKS", null, "/img/boosters/unique-random-coreks.webp"),
-        new("UNIQUE_RANDOM_CYCLONE", "Unique aléatoire Skybound Odyssey", "CYCLONE", null, "/img/boosters/unique-random-cyclone.webp"),
-        new("UNIQUE_RANDOM_DUSTER", "Unique aléatoire Seeds of Unity", "DUSTER", null, "/img/boosters/unique-random-duster.webp"),
-        new("UNIQUE_RANDOM_EOLE", "Unique aléatoire Roots of Corruption", "EOLE", null, "/img/boosters/unique-random-eole.webp"),
-        new("UNIQUE_RANDOM_FUGUE", "Unique aléatoire Neverending Journey", "FUGUE", null, "/img/boosters/unique-random-fugue.webp"),
-        new("UNIQUE_RANDOM_AXIOM", "Unique aléatoire Axiom", null, "AX", "/img/boosters/unique-random-axiom.webp"),
-        new("UNIQUE_RANDOM_BRAVOS", "Unique aléatoire Bravos", null, "BR", "/img/boosters/unique-random-bravos.webp"),
-        new("UNIQUE_RANDOM_LYRA", "Unique aléatoire Lyra", null, "LY", "/img/boosters/unique-random-lyra.webp"),
-        new("UNIQUE_RANDOM_MUNA", "Unique aléatoire Muna", null, "MU", "/img/boosters/unique-random-muna.webp"),
-        new("UNIQUE_RANDOM_ORDIS", "Unique aléatoire Ordis", null, "OR", "/img/boosters/unique-random-ordis.webp"),
-        new("UNIQUE_RANDOM_YZMIR", "Unique aléatoire Yzmir", null, "YZ", "/img/boosters/unique-random-yzmir.webp"),
+        new("UNIQUE_RANDOM", UniqueName(), null, null, "/img/boosters/unique-random.webp"),
+        new("UNIQUE_RANDOM_ALIZE", UniqueName("Trial by Frost"), "ALIZE", null, "/img/boosters/unique-random-alize.webp"),
+        new("UNIQUE_RANDOM_BISE", UniqueName("Whispers from the Maze"), "BISE", null, "/img/boosters/unique-random-bise.webp"),
+        new("UNIQUE_RANDOM_CORE", UniqueName("Beyond the Gates"), "CORE", null, "/img/boosters/unique-random-core.webp"),
+        new("UNIQUE_RANDOM_COREKS", UniqueName("Beyond the Gates - KS Edition"), "COREKS", null, "/img/boosters/unique-random-coreks.webp"),
+        new("UNIQUE_RANDOM_CYCLONE", UniqueName("Skybound Odyssey"), "CYCLONE", null, "/img/boosters/unique-random-cyclone.webp"),
+        new("UNIQUE_RANDOM_DUSTER", UniqueName("Seeds of Unity"), "DUSTER", null, "/img/boosters/unique-random-duster.webp"),
+        new("UNIQUE_RANDOM_EOLE", UniqueName("Roots of Corruption"), "EOLE", null, "/img/boosters/unique-random-eole.webp"),
+        new("UNIQUE_RANDOM_FUGUE", UniqueName("Neverending Journey"), "FUGUE", null, "/img/boosters/unique-random-fugue.webp"),
+        new("UNIQUE_RANDOM_AXIOM", UniqueName("Axiom"), null, "AX", "/img/boosters/unique-random-axiom.webp"),
+        new("UNIQUE_RANDOM_BRAVOS", UniqueName("Bravos"), null, "BR", "/img/boosters/unique-random-bravos.webp"),
+        new("UNIQUE_RANDOM_LYRA", UniqueName("Lyra"), null, "LY", "/img/boosters/unique-random-lyra.webp"),
+        new("UNIQUE_RANDOM_MUNA", UniqueName("Muna"), null, "MU", "/img/boosters/unique-random-muna.webp"),
+        new("UNIQUE_RANDOM_ORDIS", UniqueName("Ordis"), null, "OR", "/img/boosters/unique-random-ordis.webp"),
+        new("UNIQUE_RANDOM_YZMIR", UniqueName("Yzmir"), null, "YZ", "/img/boosters/unique-random-yzmir.webp"),
 
         // Alt art booster: draws one of the 24 known EOLECB (Roots of Corruption —
         // Collector's Box) printings, confirmed by the user as of 2026-09-18. Cover
         // art: /img/boosters/alt-art-random-eolecb.webp (fan-made "Alt Art" pack art
         // composited with the "evil-eye" medallion).
-        new("ALT_RANDOM_EOLECB", "Evil Eye booster", null, null,
+        new("ALT_RANDOM_EOLECB", new("Evil Eye booster", "Booster Evil Eye"), null, null,
             "/img/boosters/alt-art-random-eolecb.webp", AltArtReferences:
             [
                 "ALT_EOLECB_A_LY_107_R1",
@@ -98,7 +98,7 @@ public static class BoosterCatalog
         // 25% of these boosters instead draw the alt art printing of one of the
         // same 12 heroes (DUSTER "A" alt art + EOLETOP), per the
         // user as of 2026-12-15.
-        new("ALT_RANDOM_HEROES_FULL_ART", "Full art base hero", null, null,
+        new("ALT_RANDOM_HEROES_FULL_ART", new("Full art base hero", "Héros de base full art"), null, null,
             "/img/boosters/alt-art-random-heroes-full-art.webp",
             RareAltArtChance: 0.25,
             RareAltArtReferences:
@@ -134,4 +134,9 @@ public static class BoosterCatalog
     ];
 
     public static BoosterType? Find(string key) => All.FirstOrDefault(b => b.Key == key);
+
+    // `scope` is a set or a faction: proper names, the same in both languages.
+    private static LocalizedText UniqueName(string? scope = null) => scope is null
+        ? new("Random Unique", "Unique aléatoire")
+        : new($"Random Unique ({scope})", $"Unique aléatoire {scope}");
 }

@@ -22,17 +22,19 @@ public static class BoosterEndpoints
         var group = routes.MapGroup("/api/boosters");
 
         group.MapGet("", async (
+            string? locale,
             CurrentUserAccessor currentUser,
             OwnershipDbContext db,
             CancellationToken ct) =>
         {
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             var inventory = await db.BoosterInventories.Where(b => b.UserId == userId).ToListAsync(ct);
+            var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
 
             return Results.Ok(inventory.Select(b =>
             {
                 var type = BoosterCatalog.Find(b.BoosterTypeKey);
-                return new BoosterInventoryResponse(b.BoosterTypeKey, type?.Name ?? b.BoosterTypeKey, type?.ImagePath, b.Quantity);
+                return new BoosterInventoryResponse(b.BoosterTypeKey, type?.Name.For(loc) ?? b.BoosterTypeKey, type?.ImagePath, b.Quantity);
             }));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)

@@ -47,12 +47,27 @@ public class BoosterOpenedEventTests
     {
         var payload = BoosterOpenedEvent.Build("UNIQUE_RANDOM", 2, ["ALT_ALIZE_B_AX_01_U_1", "ALT_ALIZE_B_AX_02_U_2"]);
 
-        var description = BoosterOpenedEvent.Describe(Json(payload));
+        var description = BoosterOpenedEvent.Describe(Json(payload), "fr");
 
         Assert.Equal("Ouverture de booster : Unique aléatoire", description.Name);
         Assert.Equal(3, description.Items.Count); // 1 booster delta + 2 card deltas, one event
         Assert.Contains(description.Items, i => i is { Reference: "UNIQUE_RANDOM", Quantity: -2, Kind: EventItemKind.Booster });
         Assert.Contains(description.Items, i => i is { Reference: "ALT_ALIZE_B_AX_01_U_1", Quantity: 1, Kind: EventItemKind.Card });
         Assert.Contains(description.Items, i => i is { Reference: "ALT_ALIZE_B_AX_02_U_2", Quantity: 1, Kind: EventItemKind.Card });
+    }
+
+    [Theory]
+    [InlineData("UNIQUE_RANDOM", "en", "Booster opened: Random Unique")]
+    [InlineData("UNIQUE_RANDOM_AXIOM", "en", "Booster opened: Random Unique (Axiom)")]
+    [InlineData("UNIQUE_RANDOM_AXIOM", "fr", "Ouverture de booster : Unique aléatoire Axiom")]
+    [InlineData("UNIQUE_RANDOM_AXIOM", "fr-FR", "Ouverture de booster : Unique aléatoire Axiom")]
+    [InlineData("UNIQUE_RANDOM_AXIOM", "de", "Booster opened: Random Unique (Axiom)")]
+    [InlineData("ALT_RANDOM_EOLECB", "fr", "Ouverture de booster : Booster Evil Eye")]
+    [InlineData("RETIRED_TYPE", "en", "Booster opened: RETIRED_TYPE")]
+    public void Describe_is_in_the_reader_s_language(string boosterTypeKey, string locale, string expected)
+    {
+        var payload = BoosterOpenedEvent.Build(boosterTypeKey, 1, ["ALT_ALIZE_B_AX_01_U_1"]);
+
+        Assert.Equal(expected, BoosterOpenedEvent.Describe(Json(payload), locale).Name);
     }
 }

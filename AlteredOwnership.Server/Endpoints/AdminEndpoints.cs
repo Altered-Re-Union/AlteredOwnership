@@ -119,8 +119,11 @@ public static class AdminEndpoints
             }
         });
 
-        group.MapGet("booster-types", () =>
-            Results.Ok(BoosterCatalog.All.Select(b => new BoosterTypeResponse(b.Key, b.Name))));
+        group.MapGet("booster-types", (string? locale) =>
+        {
+            var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
+            return Results.Ok(BoosterCatalog.All.Select(b => new BoosterTypeResponse(b.Key, b.Name.For(loc))));
+        });
 
         // All-or-nothing for the whole request: every target is resolved/verified
         // against Keycloak up front, then every grant runs inside one transaction

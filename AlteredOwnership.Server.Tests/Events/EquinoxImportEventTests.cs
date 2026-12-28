@@ -103,8 +103,15 @@ public class EquinoxImportEventTests
         Assert.NotEqual(EquinoxImportEvent.ComputeHash(a), EquinoxImportEvent.ComputeHash(b));
     }
 
-    private static EventDescription Describe(EquinoxImportEvent.PayloadV1 payload) =>
-        EquinoxImportEvent.Describe(JsonSerializer.SerializeToDocument(payload));
+    private static EventDescription Describe(EquinoxImportEvent.PayloadV1 payload, string locale = "en") =>
+        EquinoxImportEvent.Describe(JsonSerializer.SerializeToDocument(payload), locale);
+
+    [Theory]
+    [InlineData("en", "Collection import")]
+    [InlineData("fr", "Import de collection")]
+    [InlineData("es", "Collection import")]
+    public void Describe_is_in_the_reader_s_language(string locale, string expected)
+        => Assert.Equal(expected, Describe(Payload(("ALT_ALIZE_A_AX_35_C", 2)), locale).Name);
 
     [Fact]
     public void Describe_matches_apply_filtering()

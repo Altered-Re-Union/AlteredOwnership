@@ -44,25 +44,26 @@ public static class BoosterOpenedEvent
             state.Cards[reference] = state.Cards.GetValueOrDefault(reference) + 1;
     }
 
-    public static EventDescription Describe(JsonDocument payloadJson)
+    public static EventDescription Describe(JsonDocument payloadJson, string locale)
     {
         var version = payloadJson.RootElement.GetProperty("Version").GetInt32();
         return version switch
         {
             1 => DescribeV1(payloadJson.Deserialize<PayloadV1>()
-                ?? throw new InvalidOperationException("Cannot deserialize BoosterOpened payload.")),
+                ?? throw new InvalidOperationException("Cannot deserialize BoosterOpened payload."), locale),
             _ => throw new NotSupportedException($"BoosterOpened payload version {version} is not supported"),
         };
     }
 
-    private static EventDescription DescribeV1(PayloadV1 payload)
+    private static EventDescription DescribeV1(PayloadV1 payload, string locale)
     {
         var items = new List<EventItemDelta>
         {
             new(payload.BoosterTypeKey, -payload.BoostersOpened, EventItemKind.Booster),
         };
         items.AddRange(payload.CardReferences.Select(r => new EventItemDelta(r, 1)));
-        var boosterName = BoosterCatalog.Find(payload.BoosterTypeKey)?.Name ?? payload.BoosterTypeKey;
-        return new EventDescription($"Ouverture de booster : {boosterName}", items);
+        var boosterName = BoosterCatalog.Find(payload.BoosterTypeKey)?.Name.For(locale) ?? payload.BoosterTypeKey;
+        var title = new LocalizedText($"Booster opened: {boosterName}", $"Ouverture de booster : {boosterName}");
+        return new EventDescription(title.For(locale), items);
     }
 }
