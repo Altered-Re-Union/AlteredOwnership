@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace AlteredOwnership.Server.Infrastructure.Cards;
 
-// Client for the cards.alteredcore.org catalog API. With no locale requested the API
+// Client for the card catalog, CardApi (cardapi.altered.re). It answers the batch endpoint of
+// the old cards API it replaces, same request and same shape. With no locale requested it
 // returns each localized field as an object keyed by language, so a single call yields
 // the card text in every language.
 public interface IAlteredCardsClient
@@ -67,8 +68,8 @@ public sealed record RefValue(string? Reference);
 
 public sealed record FactionValue(string? Code);
 
-// Reads a language-keyed map. The catalog API is PHP: an empty map comes back as `[]`, not
-// `{}` — e.g. `"imagePath": []` for the EOLETOP alt art heroes, which have no image there.
+// Reads a language-keyed map. The catalog keeps the shape of the old PHP API: an empty map
+// comes back as `[]`, not `{}` — e.g. `"echoEffect": []` for a card without one.
 // Without this, that one card fails the deserialization of its whole batch, and the hourly
 // backfill — which batches the missing cards of every user together — never gets past it.
 public sealed class LanguageMapConverter : JsonConverter<Dictionary<string, string>>

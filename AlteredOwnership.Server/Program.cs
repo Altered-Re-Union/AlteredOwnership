@@ -125,10 +125,10 @@ app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["Content-Security-Policy"] =
         "default-src 'self'; " +
-        // Card artwork (Name/ImagePath from the cards.alteredcore.org catalog, shown
-        // in the history page's event previews) is served from Altered's S3 bucket.
-        // cdn.alteredcore.org is the Altered-Card-Renderer's own image/data source,
-        // used to draw unique cards that have no catalog entry (history + boosters).
+        // Card artwork (Card.ImagePath, from the CardApi catalog) is served from
+        // cdn.alteredcore.org. The rows catalogued before CardApi still point to Altered's
+        // S3 bucket. cdn.alteredcore.org is also the Altered-Card-Renderer's own image/data
+        // source, used to draw unique cards that have no catalog entry (history + boosters).
         // altered.re hosts the "Altered Fan Content" footer credit logo. blob: is the
         // renderer drawing a card to an offscreen canvas and displaying it via
         // canvas.toBlob()/createObjectURL() rather than a plain <img src>.
@@ -158,9 +158,8 @@ app.Use(async (ctx, next) =>
         // instead of a handful at a time on the boosters/history pages — more of these may
         // surface as more of the renderer's code paths get exercised (see the note above).
         "'sha256-YbNyYbuzZL3CXPMVd1u5A1/OmmOIoR6YRcL+8+4N/XQ='; " +
-        // cards.alteredcore.org is the Altered-Card-Renderer's card-lookup API
-        // (distinct from the CardsApiBase import client, which is server-only).
-        "connect-src 'self' https://cdn.alteredcore.org https://cards.alteredcore.org; " +
+        // The card catalog (CardsApiBase) is only read by the server.
+        "connect-src 'self' https://cdn.alteredcore.org; " +
         "frame-ancestors 'none'; " +
         "base-uri 'self'; " +
         $"form-action 'self' {externalHosts.AuthBase}";

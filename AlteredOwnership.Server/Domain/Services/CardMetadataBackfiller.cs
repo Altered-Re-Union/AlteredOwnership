@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace AlteredOwnership.Server.Domain.Services;
 
-// Populates the shared Card catalog from cards.alteredcore.org for references the player
+// Populates the shared Card catalog from CardApi for references the player
 // owns but that aren't catalogued yet. Runs AFTER the import transaction commits and is
 // best-effort: a failing external API never fails the import — the ownership projection is
 // the source of truth, and missing metadata is backfilled on a later import.
