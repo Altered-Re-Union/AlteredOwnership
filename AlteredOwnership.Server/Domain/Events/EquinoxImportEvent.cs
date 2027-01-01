@@ -12,6 +12,7 @@ public static class EquinoxImportEvent
 {
     public const EventKind Kind = EventKind.EquinoxImport;
     public const int CurrentVersion = 1;
+    private static readonly LocalizedText Title = new("Collection import", "Import de collection");
 
     // Version of the published collection terms (the EULA PDF) in force. Bumped when that
     // document changes, so every import records which terms version the user validated.
@@ -70,24 +71,24 @@ public static class EquinoxImportEvent
     // For the history page: what this one import's payload contributed, filtered to
     // the same alt-art/unique subset Apply folds into the projection (a raw Equinox
     // export lists commons/rares too, which the app never tracks).
-    public static EventDescription Describe(JsonDocument payloadJson)
+    public static EventDescription Describe(JsonDocument payloadJson, string locale)
     {
         var version = payloadJson.RootElement.GetProperty("Version").GetInt32();
         return version switch
         {
             1 => DescribeV1(payloadJson.Deserialize<PayloadV1>()
-                ?? throw new InvalidOperationException("Cannot deserialize EquinoxImport V1 payload")),
+                ?? throw new InvalidOperationException("Cannot deserialize EquinoxImport V1 payload"), locale),
             _ => throw new NotSupportedException($"EquinoxImport payload version {version} is not supported"),
         };
     }
 
-    private static EventDescription DescribeV1(PayloadV1 payload)
+    private static EventDescription DescribeV1(PayloadV1 payload, string locale)
     {
         var items = payload.Cards
             .Where(c => c.Quantity > 0
                 && (CardReferenceParser.IsAlternateArt(c.Reference) || CardReferenceParser.IsUnique(c.Reference)))
             .Select(c => new EventItemDelta(c.Reference, c.Quantity))
             .ToList();
-        return new EventDescription("Import de collection", items);
+        return new EventDescription(Title.For(locale), items);
     }
 }

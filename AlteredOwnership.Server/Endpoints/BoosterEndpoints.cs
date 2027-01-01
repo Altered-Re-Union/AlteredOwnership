@@ -15,31 +15,37 @@ public record OpenedCardResponse(string CardReference, string? Name, string? Ima
 
 public static class BoosterEndpoints
 {
+    public const int MaxOpenQuantity = 100;
+
     public static IEndpointRouteBuilder MapBoosterEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/boosters");
 
         group.MapGet("", async (
+            string? locale,
             CurrentUserAccessor currentUser,
             OwnershipDbContext db,
             CancellationToken ct) =>
         {
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             var inventory = await db.BoosterInventories.Where(b => b.UserId == userId).ToListAsync(ct);
+            var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
 
             return Results.Ok(inventory.Select(b =>
             {
                 var type = BoosterCatalog.Find(b.BoosterTypeKey);
-                return new BoosterInventoryResponse(b.BoosterTypeKey, type?.Name ?? b.BoosterTypeKey, type?.ImagePath, b.Quantity);
+                return new BoosterInventoryResponse(b.BoosterTypeKey, type?.Name.For(loc) ?? b.BoosterTypeKey, type?.ImagePath, b.Quantity);
             }));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         // Opens `quantity` boosters of one type in a single action — see
         // BoosterService.OpenAsync for why this is always one event, never one per
         // booster or per card.
         group.MapPost("{boosterTypeKey}/open", async (
             string boosterTypeKey,
-            OpenBoosterRequest request,
+            OpenBoosterRequest? request,
             string? locale,
             CurrentUserAccessor currentUser,
             BoosterService boosters,
@@ -47,8 +53,8 @@ public static class BoosterEndpoints
             CardMetadataBackfiller backfiller,
             CancellationToken ct) =>
         {
-            if (request.Quantity < 1)
-                return Results.BadRequest("Quantity must be at least 1.");
+            if (request is null || request.Quantity < 1 || request.Quantity > MaxOpenQuantity)
+                return Results.BadRequest($"Quantity must be between 1 and {MaxOpenQuantity}.");
 
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
 
@@ -73,7 +79,7 @@ public static class BoosterEndpoints
             // Best-effort, same as the import path: catch up on any drawn reference the
             // catalog doesn't know yet — skipped entirely for uniques (every booster today
             // draws only uniques, which never get a catalog row) so a normal open never pays
-            // for the FetchAsync round-trip to cards.alteredcore.org that would otherwise run,
+            // for the FetchAsync round-trip to CardApi that would otherwise run,
             // fail to find anything, and insert nothing on every single open. Scoped to just
             // the drawn references (not BackfillAsync's whole-collection scan) so this stays
             // correct and cheap if a future booster type ever draws a non-unique.
@@ -98,7 +104,7 @@ public static class BoosterEndpoints
             }).ToList();
 
             return Results.Ok(opened);
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        }).RequireAuthorization(AuthConstants.MutatePolicy);
 
         return routes;
     }

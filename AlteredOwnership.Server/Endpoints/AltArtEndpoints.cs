@@ -56,15 +56,19 @@ public record SetAltArtPreferenceRequest(
 public record ApplyToDeckResponse(
     IReadOnlyList<IReadOnlyList<OwnershipCheckItem>> Lines, IReadOnlyList<OwnershipCheckItem> Tokens);
 
-// Whether this player's alt-art choices for regular cards are Global (auto-applied
-// everywhere, see AltArtPreferenceMode) or PerDeck (chosen individually in the
-// deckbuilder, the default).
+// Deprecated legacy preference-mode payloads retained for backwards compatibility with
+// GET/PUT /api/alt-arts/preference-mode. The mode is still persisted on the user row,
+// but POST /api/alt-arts/apply-to-deck ignores it in favor of per-line `pinned` flags
+// (see AltArtService.ApplyToDeckAsync).
 public record AltArtPreferenceModeResponse(AltArtPreferenceMode Mode);
 
 public record SetAltArtPreferenceModeRequest(AltArtPreferenceMode Mode);
 
 public static class AltArtEndpoints
 {
+    public const int MaxDeckLineQuantity = 100;
+    public const int MaxBatchItems = 500;
+
     public static IEndpointRouteBuilder MapAltArtEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/alt-arts");
@@ -77,7 +81,9 @@ public static class AltArtEndpoints
         {
             var loc = string.IsNullOrWhiteSpace(locale) ? "en" : locale;
             return Results.Ok(await altArts.GetFamiliesAsync(query, loc, ct));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         group.MapGet("search", async (
             AltArtFamilyQuery query,
@@ -95,8 +101,13 @@ public static class AltArtEndpoints
                 userId, query, loc, hideNonChoices ?? false,
                 skip: Math.Max(skip ?? 0, 0), take: Math.Clamp(take ?? 25, 1, 100), ct);
             return Results.Ok(result);
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
+        // Deprecated legacy preference-mode endpoints: retained for API compatibility and
+        // still persisted on Users.AltArtPreferenceMode, while apply-to-deck now uses
+        // per-line `pinned` flags instead of a player-wide mode.
         group.MapGet("preference-mode", async (
             CurrentUserAccessor currentUser,
             AltArtService altArts,
@@ -105,51 +116,90 @@ public static class AltArtEndpoints
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             var mode = await altArts.GetPreferenceModeAsync(userId, ct);
             return Results.Ok(new AltArtPreferenceModeResponse(mode));
-        }).RequireAuthorization(AuthConstants.ReadPolicy);
+        })
+        .RequireAuthorization(AuthConstants.ReadPolicy)
+        .RequireCors(AuthConstants.PublicReadCorsPolicy);
 
         group.MapPut("preference-mode", async (
-            SetAltArtPreferenceModeRequest request,
+            SetAltArtPreferenceModeRequest? request,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (request is null || !Enum.IsDefined(request.Mode))
+                return Results.BadRequest("Invalid preference mode.");
+
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             await altArts.SetPreferenceModeAsync(userId, request.Mode, ct);
             return Results.NoContent();
         })
-        // Same reasoning as "preferences": must be callable by third-party Bearer
-        // clients (the website's server-side proxy), not just WritePolicy's cookie-only
-        // callers.
-        .RequireAuthorization(AuthConstants.ReadPolicy);
+        // Mutates user state: requires write-collection (Cookie SPA + CSRF or write-enabled
+        // Bearer) or a trusted first-party BFF client (`azp`, e.g. main-site), rejecting
+        // third-party clients carrying only read-collection.
+        .RequireAuthorization(AuthConstants.MutatePolicy);
 
         group.MapPost("resolve-references", async (
-            List<string> references,
+            List<string?>? references,
             AltArtService altArts,
             CancellationToken ct) =>
         {
-            return Results.Ok(await altArts.ResolveReferencesAsync(references, ct));
+            if (references is null)
+                return Results.BadRequest("A list of card references is required.");
+            if (references.Count > MaxBatchItems)
+                return Results.BadRequest($"At most {MaxBatchItems} card references may be resolved per request.");
+
+            var validated = new List<string>(references.Count);
+            foreach (var reference in references)
+            {
+                if (string.IsNullOrWhiteSpace(reference))
+                    return Results.BadRequest("Every card reference must be non-empty.");
+                validated.Add(reference);
+            }
+
+            return Results.Ok(await altArts.ResolveReferencesAsync(validated, ct));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)
         .DisableAntiforgery();
 
         group.MapPost("options", async (
-            List<AltArtGroupKey> keys,
+            List<AltArtGroupKey?>? keys,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (keys is null)
+                return Results.BadRequest("A list of group keys is required.");
+            if (keys.Count > MaxBatchItems)
+                return Results.BadRequest($"At most {MaxBatchItems} group keys may be requested per request.");
+
+            var validated = new List<AltArtGroupKey>(keys.Count);
+            foreach (var key in keys)
+            {
+                if (key is null || string.IsNullOrWhiteSpace(key.Faction) || string.IsNullOrWhiteSpace(key.Rarity))
+                    return Results.BadRequest("Every group key must specify non-empty faction and rarity.");
+                validated.Add(key);
+            }
+
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
-            return Results.Ok(await altArts.GetOptionsAsync(userId, keys, ct));
+            return Results.Ok(await altArts.GetOptionsAsync(userId, validated, ct));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)
         .DisableAntiforgery();
 
         group.MapPut("preferences", async (
-            SetAltArtPreferenceRequest request,
+            SetAltArtPreferenceRequest? request,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (request is null
+                || string.IsNullOrWhiteSpace(request.Faction)
+                || string.IsNullOrWhiteSpace(request.Rarity)
+                || request.SlotReferences is null)
+            {
+                return Results.BadRequest("familyId, faction, rarity, and slotReferences are required.");
+            }
+
             var userId = await currentUser.GetOrProvisionInternalIdAsync(ct);
             try
             {
@@ -166,19 +216,36 @@ public static class AltArtEndpoints
 
             return Results.NoContent();
         })
-        // Lax like boosters-open: this must be callable by third-party Bearer clients
-        // (e.g. alteredcore-website's server-side proxy), which WritePolicy — cookie-only
-        // by design — would always reject with 401 regardless of token scope.
-        .RequireAuthorization(AuthConstants.ReadPolicy);
+        // Mutates user preferences: requires write-collection (Cookie SPA + CSRF or
+        // write-enabled Bearer) or a trusted first-party BFF client (`azp`, e.g. main-site),
+        // rejecting third-party clients carrying only read-collection.
+        .RequireAuthorization(AuthConstants.MutatePolicy);
 
         group.MapPost("apply-to-deck", async (
-            List<OwnershipCheckItem> deck,
+            List<OwnershipCheckItem?>? deck,
             CurrentUserAccessor currentUser,
             AltArtService altArts,
             CancellationToken ct) =>
         {
+            if (deck is null)
+                return Results.BadRequest("A deck item list is required.");
+            if (deck.Count > MaxBatchItems)
+                return Results.BadRequest($"At most {MaxBatchItems} deck items may be submitted per request.");
+
+            var validated = new List<OwnershipCheckItem>(deck.Count);
+            foreach (var item in deck)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.Reference))
+                    return Results.BadRequest("Every deck item must have a non-empty card reference.");
+                if (item.Quantity < 1)
+                    return Results.BadRequest("Quantity must be at least 1.");
+                if (item.Quantity > MaxDeckLineQuantity)
+                    return Results.BadRequest($"Quantity must be at most {MaxDeckLineQuantity}.");
+                validated.Add(item);
+            }
+
             var user = await currentUser.GetOrProvisionAsync(ct);
-            return Results.Ok(await altArts.ApplyToDeckAsync(user.Id, deck, ct));
+            return Results.Ok(await altArts.ApplyToDeckAsync(user.Id, validated, ct));
         })
         .RequireAuthorization(AuthConstants.ReadPolicy)
         // Read-only transformation of caller-supplied data, no state change — same

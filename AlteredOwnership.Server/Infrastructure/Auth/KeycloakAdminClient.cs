@@ -94,6 +94,9 @@ public sealed class KeycloakAdminClient(HttpClient http, IOptions<KeycloakAdminO
 
     public async Task<KeycloakUserDto?> GetByIdAsync(string keycloakId, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(keycloakId))
+            return null;
+
         var token = await GetAccessTokenAsync(ct);
 
         using var request = new HttpRequestMessage(HttpMethod.Get,

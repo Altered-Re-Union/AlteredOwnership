@@ -86,4 +86,34 @@ public class AlteredCardsClientTests
         Assert.Equal(2, card.MainCost);
         Assert.Null(card.Set);
     }
+
+    // The real answer for an EOLETOP hero: PHP serializes its empty image map as `[]`.
+    [Fact]
+    public async Task FetchBatchAsync_keeps_the_batch_when_a_card_has_an_empty_language_map()
+    {
+        const string response = """
+            [
+              { "reference": "ALT_EOLETOP_A_MU_65_C", "name": { "en": "Kauri & Puff", "de": null }, "imagePath": [], "set": { "reference": "EOLETOP" } },
+              { "reference": "ALT_CORE_B_AX_01_C", "name": [], "imagePath": { "en": "https://cdn.example/en.jpg" }, "mainCost": 1 },
+              { "reference": "ALT_CORE_B_AX_02_C", "name": null }
+            ]
+            """;
+        var handler = new RecordingHandler(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(response, Encoding.UTF8, "application/json"),
+        });
+        var client = new AlteredCardsClient(new HttpClient(handler) { BaseAddress = new Uri("https://cards.example/") });
+
+        var result = await client.FetchBatchAsync(["any"], CancellationToken.None);
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal("Kauri & Puff", result[0].Name?["en"]);
+        Assert.False(result[0].Name!.ContainsKey("de"));
+        Assert.Empty(result[0].ImagePath!);
+        Assert.Equal("EOLETOP", result[0].Set?.Reference);
+        Assert.Empty(result[1].Name!);
+        Assert.Equal("https://cdn.example/en.jpg", result[1].ImagePath?["en"]);
+        Assert.Equal(1, result[1].MainCost);
+        Assert.Null(result[2].Name);
+    }
 }

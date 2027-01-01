@@ -25,19 +25,30 @@ public class BoosterService(EventAppender appender, OwnershipDbContext db, Uniqu
 {
     // Opens `quantity` boosters of one type for one user as a single all-or-nothing
     // event: every card drawn (and the whole booster-count decrement) lands in one
-    // BoosterOpenedEvent, never one event per booster or per card. The booster
-    // inventory's own non-negative check constraint is what actually rejects an
-    // over-open — no separate pre-check needed, and rolling back the transaction on
-    // that violation also undoes the unique-stock draws made along the way.
+    // BoosterOpenedEvent, never one event per booster or per card. Acquires the user's
+    // event-stream advisory lock and validates owned inventory BEFORE drawing any cards
+    // so concurrent opens serialize cleanly and over-opens fail fast without wasting work.
     public async Task<IReadOnlyList<string>> OpenAsync(Guid userId, string boosterTypeKey, int quantity, CancellationToken ct)
     {
+        if (quantity < 1)
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be at least 1.");
+
         var type = BoosterCatalog.Find(boosterTypeKey) ?? throw new UnknownBoosterTypeException(boosterTypeKey);
 
         try
         {
             return await appender.RunInTransactionAsync(async (batch, c) =>
             {
-                var cardReferences = new List<string>();
+                await batch.LockUserAsync(userId, c);
+
+                var ownedQuantity = await db.BoosterInventories
+                    .Where(b => b.UserId == userId && b.BoosterTypeKey == boosterTypeKey)
+                    .Select(b => (int?)b.Quantity)
+                    .FirstOrDefaultAsync(c) ?? 0;
+                if (ownedQuantity < quantity)
+                    throw new NoBoosterAvailableException(boosterTypeKey);
+
+                var cardReferences = new List<string>(quantity);
                 for (var i = 0; i < quantity; i++)
                 {
                     // Alt art pool: unlimited copies of a fixed set of printings, so a

@@ -804,4 +804,123 @@ public class AltArtEndpointsTests(OwnershipApiFactory factory) : IClassFixture<O
         Assert.Equal(2, defaultSlots.Count);
         Assert.All(defaultSlots, s => Assert.Equal(LandmarkDefault, s.Reference));
     }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(101)]
+    [InlineData(int.MaxValue)]
+    public async Task ApplyToDeck_rejects_invalid_quantities_with_400(int invalidQuantity)
+    {
+        const string user = "alt-art-invalid-qty-user";
+        var deck = new List<OwnershipCheckItem>
+        {
+            new(LandmarkDefault, 1),
+            new(MonoArt, invalidQuantity),
+        };
+
+        using var response = await ApplyToDeckAsync(user, deck);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApplyToDeck_accepts_max_quantity_and_rejects_blank_or_null_items()
+    {
+        const string user = "alt-art-boundary-qty-user";
+
+        using var okRes = await ApplyToDeckAsync(user, [new OwnershipCheckItem(MonoArt, 100)]);
+        Assert.Equal(System.Net.HttpStatusCode.OK, okRes.StatusCode);
+        var okBody = (await okRes.Content.ReadFromJsonAsync<ApplyToDeckResponse>())!;
+        Assert.Equal(new OwnershipCheckItem(MonoArt, 100), Assert.Single(Assert.Single(okBody.Lines)));
+
+        using var blankRef = await ApplyToDeckAsync(user, [new OwnershipCheckItem("   ", 1)]);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, blankRef.StatusCode);
+
+        using var nullReq = new HttpRequestMessage(HttpMethod.Post, "/api/alt-arts/apply-to-deck")
+        {
+            Content = new StringContent("[null]", Encoding.UTF8, "application/json"),
+        };
+        nullReq.Headers.Add(TestAuthHandler.UserHeader, user);
+        using var nullRes = await _client.SendAsync(nullReq);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, nullRes.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("[null]")]
+    [InlineData("[{\"familyId\":4,\"faction\":null,\"rarity\":\"R\"}]")]
+    [InlineData("[{\"familyId\":4,\"faction\":\"LY\",\"rarity\":\"\"}]")]
+    public async Task Options_rejects_null_or_incomplete_keys_with_400(string jsonPayload)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/alt-arts/options")
+        {
+            Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add(TestAuthHandler.UserHeader, "alt-art-invalid-options-user");
+        using var res = await _client.SendAsync(req);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task ResolveReferences_rejects_null_or_blank_elements_with_400()
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/alt-arts/resolve-references")
+        {
+            Content = new StringContent("[null]", Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add(TestAuthHandler.UserHeader, "alt-art-invalid-resolve-user");
+        using var res = await _client.SendAsync(req);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SetPreference_rejects_null_slotReferences_with_400()
+    {
+        const string user = "alt-art-null-slots-user";
+        using var csrfReq = new HttpRequestMessage(HttpMethod.Get, "/api/auth/csrf");
+        csrfReq.Headers.Add(TestAuthHandler.UserHeader, user);
+        using var csrfRes = await _client.SendAsync(csrfReq);
+        csrfRes.EnsureSuccessStatusCode();
+        var token = (await csrfRes.Content.ReadFromJsonAsync<CsrfResponse>())!.Token;
+
+        using var req = new HttpRequestMessage(HttpMethod.Put, "/api/alt-arts/preferences")
+        {
+            Content = new StringContent(
+                "{\"familyId\":4,\"faction\":\"LY\",\"rarity\":\"R\",\"slotReferences\":null}",
+                Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("X-CSRF-TOKEN", token);
+        req.Headers.Add(TestAuthHandler.UserHeader, user);
+        using var res = await _client.SendAsync(req);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task SetPreferenceMode_rejects_undefined_enum_integer_with_400()
+    {
+        const string user = "alt-art-invalid-mode-user";
+        using var csrfReq = new HttpRequestMessage(HttpMethod.Get, "/api/auth/csrf");
+        csrfReq.Headers.Add(TestAuthHandler.UserHeader, user);
+        using var csrfRes = await _client.SendAsync(csrfReq);
+        csrfRes.EnsureSuccessStatusCode();
+        var token = (await csrfRes.Content.ReadFromJsonAsync<CsrfResponse>())!.Token;
+
+        using var req = new HttpRequestMessage(HttpMethod.Put, "/api/alt-arts/preference-mode")
+        {
+            Content = new StringContent("{\"mode\":999}", Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("X-CSRF-TOKEN", token);
+        req.Headers.Add(TestAuthHandler.UserHeader, user);
+        using var res = await _client.SendAsync(req);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, res.StatusCode);
+
+        using var after = await Authenticated(HttpMethod.Get, "/api/alt-arts/preference-mode", user);
+        after.EnsureSuccessStatusCode();
+        Assert.Equal("PerDeck", (await after.Content.ReadFromJsonAsync<AltArtPreferenceModeResponse>())!.Mode);
+    }
 }

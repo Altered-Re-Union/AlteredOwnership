@@ -67,6 +67,8 @@ public class OwnershipApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
         await base.DisposeAsync();
     }
 
+    protected virtual bool BypassAuthorizationPolicies => true;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -97,43 +99,49 @@ public class OwnershipApiFactory : WebApplicationFactory<Program>, IAsyncLifetim
             services.RemoveAll<IBgaApiClient>();
             services.AddSingleton<IBgaApiClient>(new StubBgaApiClient());
 
-            // Bypass OIDC/Bearer: always authenticate as a fixed test user with both scopes.
-            services.AddAuthentication(o =>
+            if (BypassAuthorizationPolicies)
             {
-                o.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
-                o.DefaultChallengeScheme = TestAuthHandler.SchemeName;
-            })
-            .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+                // Bypass OIDC/Bearer: always authenticate as a fixed test user with both scopes.
+                services.AddAuthentication(o =>
+                {
+                    o.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                    o.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+                })
+                .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
 
-            // A few endpoints (e.g. /api/auth/me, /api/auth/logout) pin
-            // AddAuthenticationSchemes(AuthConstants.CookieScheme) inline rather than
-            // through a named policy, so PostConfigure<AuthorizationOptions> below can't
-            // repoint them. AddOwnershipAuth already registered a real "Cookie" scheme
-            // (CookieAuthenticationHandler) — can't add a second scheme with that name —
-            // so swap that scheme's handler type in place instead.
-            services.PostConfigure<AuthenticationOptions>(o =>
-            {
-                if (o.SchemeMap.TryGetValue(AuthConstants.CookieScheme, out var scheme))
-                    scheme.HandlerType = typeof(TestAuthHandler);
-            });
+                // A few endpoints (e.g. /api/auth/me, /api/auth/logout) pin
+                // AddAuthenticationSchemes(AuthConstants.CookieScheme) inline rather than
+                // through a named policy, so PostConfigure<AuthorizationOptions> below can't
+                // repoint them. AddOwnershipAuth already registered a real "Cookie" scheme
+                // (CookieAuthenticationHandler) — can't add a second scheme with that name —
+                // so swap that scheme's handler type in place instead.
+                services.PostConfigure<AuthenticationOptions>(o =>
+                {
+                    if (o.SchemeMap.TryGetValue(AuthConstants.CookieScheme, out var scheme))
+                        scheme.HandlerType = typeof(TestAuthHandler);
+                });
 
-            // Production policies pin to CookieScheme/BearerScheme; repoint them to the test scheme.
-            services.PostConfigure<AuthorizationOptions>(opt =>
-            {
-                opt.AddPolicy(AuthConstants.WritePolicy, p => p
-                    .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
-                    .RequireAuthenticatedUser());
-                opt.AddPolicy(AuthConstants.ReadPolicy, p => p
-                    .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
-                    .RequireAuthenticatedUser());
-                opt.AddPolicy(AuthConstants.SessionPolicy, p => p
-                    .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
-                    .RequireAuthenticatedUser());
-                opt.AddPolicy(AuthConstants.AdminPolicy, p => p
-                    .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
-                    .RequireAuthenticatedUser()
-                    .AddRequirements(new AdminRequirement()));
-            });
+                // Production policies pin to CookieScheme/BearerScheme; repoint them to the test scheme.
+                services.PostConfigure<AuthorizationOptions>(opt =>
+                {
+                    opt.AddPolicy(AuthConstants.WritePolicy, p => p
+                        .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
+                        .RequireAuthenticatedUser());
+                    opt.AddPolicy(AuthConstants.MutatePolicy, p => p
+                        .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
+                        .RequireAuthenticatedUser());
+                    opt.AddPolicy(AuthConstants.ReadPolicy, p => p
+                        .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
+                        .RequireAuthenticatedUser());
+                    opt.AddPolicy(AuthConstants.SessionPolicy, p => p
+                        .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
+                        .RequireAuthenticatedUser());
+                    opt.AddPolicy(AuthConstants.AdminPolicy, p => p
+                        .AddAuthenticationSchemes(TestAuthHandler.SchemeName)
+                        .RequireAuthenticatedUser()
+                        .AddRequirements(new AdminRequirement()));
+                });
+            }
         });
     }
 }

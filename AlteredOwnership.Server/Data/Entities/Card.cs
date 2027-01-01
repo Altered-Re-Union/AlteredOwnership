@@ -1,7 +1,7 @@
 namespace AlteredOwnership.Server.Data.Entities;
 
 // Shared card catalog, one row per reference (no per-user duplication). Reference data
-// fetched from cards.alteredcore.org during import — NOT an event-sourced projection.
+// fetched from CardApi (cardapi.altered.re) during import — NOT an event-sourced projection.
 // Localized text (Name, ImagePath) is stored per-language and resolved at read time.
 public class Card
 {

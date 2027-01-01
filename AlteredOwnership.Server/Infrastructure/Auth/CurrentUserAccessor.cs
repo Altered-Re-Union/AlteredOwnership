@@ -35,14 +35,55 @@ public class CurrentUserAccessor(
 
         if (existing is { } found) return found; // null (not default) when the user doesn't exist yet
 
+        return await ProvisionOrLoadAsync(db, keycloakId, time, ct);
+    }
+
+    // Race-safe lazy user provisioning shared with UserProvisioningService: parallel
+    // first-visit requests from a brand-new user must all succeed with the same internal Id.
+    internal static async Task<CurrentUser> ProvisionOrLoadAsync(
+        OwnershipDbContext db, string keycloakId, TimeProvider time, CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        var createdAt = time.GetUtcNow();
+
+        if (db.Database.IsNpgsql())
+        {
+            var role = nameof(UserRole.Player);
+            var mode = nameof(AltArtPreferenceMode.PerDeck);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "Users" ("Id", "KeycloakId", "Role", "AltArtPreferenceMode", "CreatedAt")
+                VALUES ({id}, {keycloakId}, {role}, {mode}, {createdAt})
+                ON CONFLICT ("KeycloakId") DO NOTHING
+                """, ct);
+
+            return await db.Users
+                .Where(u => u.KeycloakId == keycloakId)
+                .Select(u => new CurrentUser(u.Id, u.AltArtPreferenceMode))
+                .SingleAsync(ct);
+        }
+
         var user = new User
         {
-            Id = Guid.NewGuid(),
+            Id = id,
             KeycloakId = keycloakId,
-            CreatedAt = time.GetUtcNow(),
+            CreatedAt = createdAt,
         };
         db.Users.Add(user);
-        await db.SaveChangesAsync(ct);
-        return new CurrentUser(user.Id, user.AltArtPreferenceMode);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return new CurrentUser(user.Id, user.AltArtPreferenceMode);
+        }
+        catch (DbUpdateException)
+        {
+            db.Entry(user).State = EntityState.Detached;
+            var existing = await db.Users
+                .Where(u => u.KeycloakId == keycloakId)
+                .Select(u => (CurrentUser?)new CurrentUser(u.Id, u.AltArtPreferenceMode))
+                .FirstOrDefaultAsync(ct);
+            if (existing is { } found)
+                return found;
+            throw;
+        }
     }
 }

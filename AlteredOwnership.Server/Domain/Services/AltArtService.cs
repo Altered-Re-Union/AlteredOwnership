@@ -26,6 +26,9 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
 
     public async Task SetPreferenceModeAsync(Guid userId, AltArtPreferenceMode mode, CancellationToken ct)
     {
+        if (!Enum.IsDefined(mode))
+            throw new InvalidAltArtRequestException("Invalid preference mode.");
+
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
         user.AltArtPreferenceMode = mode;
         await db.SaveChangesAsync(ct);
@@ -43,7 +46,12 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
         Guid userId, AltArtFamilyQuery query, string locale, bool hideNonChoices, int skip, int take, CancellationToken ct)
     {
         var groups = await BuildFilteredGroupsAsync(query, locale, ct);
-        groups = groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        groups = groups
+            .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(g => g.Representative.FamilyId)
+            .ThenBy(g => g.Representative.Faction, StringComparer.Ordinal)
+            .ThenBy(g => g.Representative.Rarity, StringComparer.Ordinal)
+            .ToList();
 
         var allRefs = groups.SelectMany(g => g.Rows).Select(r => r.Reference).Distinct().ToList();
         var owned = allRefs.Count == 0
@@ -70,6 +78,7 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
             var opts = g.Rows
                 .OrderBy(r => r.Reference == defaultReference ? 0 : 1)
                 .ThenBy(r => r.SortOrder)
+                .ThenBy(r => r.Reference, StringComparer.Ordinal)
                 .Select(r =>
                 {
                     var isInfinite = AltArtRules.IsInfinite(r);
@@ -86,7 +95,7 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
                 g.Representative.FamilyId, g.Representative.Faction, g.Representative.Rarity, opts, slots);
         }).ToList();
 
-        return new AltArtSearchResult(page.Select(ToFamilyResponse).ToList(), options, skip + take < totalCount);
+        return new AltArtSearchResult(page.Select(ToFamilyResponse).ToList(), options, (long)skip + take < totalCount);
     }
 
     private static AltArtFamilyResponse ToFamilyResponse(AltArtGroup g) => new(
@@ -107,8 +116,15 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
 
         // Grouping + the "> 1 distinct illustration" check need every matching row in
         // memory anyway — the catalog is a few thousand rows total, not worth a more
-        // elaborate SQL-side aggregation.
-        var rows = await q.ToListAsync(ct);
+        // elaborate SQL-side aggregation. Order deterministically so GetFamiliesAsync
+        // and any downstream grouping never depend on PostgreSQL heap/scan order.
+        var rows = await q
+            .OrderBy(c => c.FamilyId)
+            .ThenBy(c => c.Faction)
+            .ThenBy(c => c.Rarity)
+            .ThenBy(c => c.SortOrder)
+            .ThenBy(c => c.Reference)
+            .ToListAsync(ct);
 
         var results = new List<AltArtGroup>();
         foreach (var groupRows in rows.GroupBy(r => (r.FamilyId, r.Faction, r.Rarity)).Select(g => g.ToList()))
@@ -144,6 +160,7 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
         var distinctRefs = references.Distinct().ToList();
         var matches = await db.CardArtCatalog
             .Where(c => distinctRefs.Contains(c.Reference))
+            .OrderBy(c => c.Reference)
             .AsNoTracking()
             .ToListAsync(ct);
 
@@ -207,6 +224,7 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
             var options = groupRows
                 .OrderBy(r => r.Reference == defaultReference ? 0 : 1)
                 .ThenBy(r => r.SortOrder)
+                .ThenBy(r => r.Reference, StringComparer.Ordinal)
                 .Select(r =>
                 {
                     var isInfinite = AltArtRules.IsInfinite(r);
@@ -226,6 +244,14 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
 
     public async Task SetPreferenceAsync(Guid userId, SetAltArtPreferenceRequest request, CancellationToken ct)
     {
+        if (request is null
+            || string.IsNullOrWhiteSpace(request.Faction)
+            || string.IsNullOrWhiteSpace(request.Rarity)
+            || request.SlotReferences is null)
+        {
+            throw new InvalidAltArtRequestException("familyId, faction, rarity, and slotReferences are required.");
+        }
+
         var groupRows = await db.CardArtCatalog
             .Where(c => c.FamilyId == request.FamilyId && c.Faction == request.Faction && c.Rarity == request.Rarity)
             .AsNoTracking()
@@ -311,25 +337,16 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
         });
     }
 
-    // In PerDeck mode (the default), a deck's own card list already names the exact
-    // illustration the player chose for it (in the deckbuilder), so the only question is
-    // whether they still own enough copies of THAT reference — any shortfall falls back
-    // to the group's default/base art, never to the global UserCardArtPreference. In
-    // Global mode, the player's own choice of illustration is UserCardArtPreference
-    // itself (the deckbuilder no longer lets them pick per card — see
-    // ResolvePreferredLine), so every tracked line is resolved against their preferred
-    // slots first and only falls back to the default print when they don't own enough of
-    // a preferred slot's reference either. Either way, Lines[i] corresponds exactly to
-    // deck[i] — callers that need to splice a rewritten reference back into a richer,
-    // deck[i]-shaped structure of their own (e.g. a BGA middleware rebuilding a nested
-    // per-type deck view) rely on this positional correlation, since a shortfall (or a
-    // preference spread across several slots) can split one input line into several
-    // output lines.
-    // Resolves the art BGA shows for each deck line. There is no per-player mode anymore:
+    // Resolves the art BGA shows for each deck line. The legacy per-player
+    // AltArtPreferenceMode setting is ignored here — art precedence is per line:
     // - a pinned line (chosen for this deck: DeckApi override or alt-art reference in the
     //   deck list) keeps its print;
-    // - any other line gets the player's global preferences for its family, when set;
+    // - any unpinned line gets the player's global UserCardArtPreference slots for its
+    //   family, when set;
     // and in both cases copies the player doesn't own fall back to the family's default art.
+    // Lines[i] corresponds positionally to deck[i] — callers splicing rewritten references
+    // back into a deck[i]-shaped structure rely on this correlation, since a shortfall or a
+    // preference spread across slots can split one input line into several output lines.
     // The catalog comes from the in-memory snapshot, so the whole call is two queries: the
     // player's preferences and their ownership.
     public async Task<ApplyToDeckResponse> ApplyToDeckAsync(
@@ -400,8 +417,9 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
             {
                 var preferredGroupRows = catalog.RowsByGroup[groupKey];
                 var preferredDefault = catalog.DefaultRowOf(groupKey).Reference;
+                var maxSlots = AltArtRules.MaxSlots(preferredGroupRows[0].CardType);
                 var firstCopy = copiesAssignedByGroup.GetValueOrDefault(groupKey);
-                copiesAssignedByGroup[groupKey] = firstCopy + item.Quantity;
+                copiesAssignedByGroup[groupKey] = Math.Min(maxSlots, firstCopy + item.Quantity);
                 lines.Add(ResolvePreferredLine(item, firstCopy, preferredGroupRows, preferredDefault, groupPrefs, remaining));
                 continue;
             }
@@ -438,22 +456,20 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
         }
 
         // Tokens are never deck cards themselves (they're created by other cards'
-        // effects, never listed as an owned/played copy) — the deckbuilder never asks
-        // for one, so their art can only come from the global preference (regardless of
-        // PerDeck/Global mode — token art is always global, see
-        // AltArtPreferenceMode). Surfaced separately (never mixed into Lines, which
-        // stays strictly positional against the input) as one line item per token the
-        // player has explicitly chosen an art for, one copy per token (max 1 slot).
+        // effects, never listed as an owned/played copy) — the deckbuilder never sends
+        // one in the deck list, so their art always comes from the player's global
+        // preference. Surfaced separately (never mixed into Lines, which stays strictly
+        // positional against the input) as one line item per token the player has
+        // explicitly chosen an art for, one copy per token (max 1 slot).
         var tokens = ResolveSelectedTokenItems(prefsByGroup, catalog);
 
         return new ApplyToDeckResponse(lines, tokens);
     }
 
-    // Global-mode resolution for one deck line: spread its Quantity copies across the
-    // family's preferred slots the same way the deckbuilder's old client-side "apply
-    // preferences" button used to (one copy per slot, any copies beyond the slot count
-    // all pile onto the last slot — see distributeAcrossSlots in deckbuilder.php), then
-    // apply the usual ownership-shortfall-falls-back-to-default rule independently to
+    // Global-preference resolution for one unpinned deck line: spread its Quantity copies
+    // across the family's preferred slots (one copy per slot, any copies beyond the slot
+    // count pile onto the last slot — matching distributeAcrossSlots in the deckbuilder),
+    // then apply the usual ownership-shortfall-falls-back-to-default rule independently to
     // each resulting (reference, quantity) pair. firstCopy is how many of the family's
     // copies earlier deck lines already took, so a family split across several lines
     // continues on the next slot instead of every line starting over at slot 1; owned
@@ -467,10 +483,16 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
         var slots = ResolveSlots(maxSlots, defaultReference, groupPrefs);
 
         var perReferenceQty = new Dictionary<string, int>();
-        for (var copy = firstCopy; copy < firstCopy + item.Quantity; copy++)
+        var remainingCopies = item.Quantity;
+        for (var slotIdx = firstCopy; remainingCopies > 0 && slotIdx < slots.Count - 1; slotIdx++, remainingCopies--)
         {
-            var slot = slots[Math.Min(copy, slots.Count - 1)];
-            perReferenceQty[slot.Reference] = perReferenceQty.GetValueOrDefault(slot.Reference) + 1;
+            var reference = slots[slotIdx].Reference;
+            perReferenceQty[reference] = perReferenceQty.GetValueOrDefault(reference) + 1;
+        }
+        if (remainingCopies > 0)
+        {
+            var lastReference = slots[^1].Reference;
+            perReferenceQty[lastReference] = perReferenceQty.GetValueOrDefault(lastReference) + remainingCopies;
         }
 
         var result = new List<OwnershipCheckItem>();
@@ -534,6 +556,10 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
     {
         var prefs = await db.UserCardArtPreferences
             .Where(p => p.UserId == userId)
+            .OrderBy(p => p.FamilyId)
+            .ThenBy(p => p.Faction)
+            .ThenBy(p => p.Rarity)
+            .ThenBy(p => p.SlotIndex)
             .AsNoTracking()
             .ToListAsync(ct);
 
@@ -566,11 +592,11 @@ public class AltArtService(OwnershipDbContext db, CardArtCatalogCache catalogCac
     {
         var untracked = groupRows.Where(r => !CardReferenceParser.IsAlternateArt(r.Reference)).ToList();
         if (untracked.Count > 0)
-            return untracked.OrderBy(r => r.SortOrder).First();
+            return untracked.OrderBy(r => r.SortOrder).ThenBy(r => r.Reference, StringComparer.Ordinal).First();
 
         var nonPromo = groupRows.Where(r => !r.IsPromo).ToList();
         var pool = nonPromo.Count > 0 ? nonPromo : groupRows;
-        return pool.OrderBy(r => r.SortOrder).First();
+        return pool.OrderBy(r => r.SortOrder).ThenBy(r => r.Reference, StringComparer.Ordinal).First();
     }
 
     private static bool MatchesNumeric(int? value, NumericFilter f)

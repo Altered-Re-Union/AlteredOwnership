@@ -1,12 +1,11 @@
 namespace AlteredOwnership.Server.Data.Entities;
 
-// Whether a player's alt-art choices for regular (non-token) cards are driven by their
-// global UserCardArtPreference slots (Global — auto-applied everywhere a deck's cards
-// are resolved: opening it for edit, duplicating, importing, and ApplyToDeckAsync,
-// which is also what BGA sees via altered-bga-api) or picked individually per deck in
-// the website's own deckbuilder (PerDeck — the deck's own card references are the
-// source of truth, UserCardArtPreference is never consulted for them). Token art is
-// always global regardless of this setting, since a token is never itself a deck line.
+// Deprecated legacy preference-mode enum retained for backwards compatibility with
+// GET/PUT /api/alt-arts/preference-mode and existing Users.AltArtPreferenceMode rows.
+// AltArtService.ApplyToDeckAsync no longer branches on this setting: art precedence is
+// determined per deck line via OwnershipCheckItem.Pinned (unpinned lines always apply
+// the player's global UserCardArtPreference slots; pinned lines keep the deck's chosen
+// print subject to ownership).
 public enum AltArtPreferenceMode
 {
     PerDeck = 0,

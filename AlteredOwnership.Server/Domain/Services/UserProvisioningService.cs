@@ -1,5 +1,4 @@
 using AlteredOwnership.Server.Data;
-using AlteredOwnership.Server.Data.Entities;
 using AlteredOwnership.Server.Infrastructure.Auth;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,14 +28,7 @@ public class UserProvisioningService(OwnershipDbContext db, IKeycloakAdminClient
         _ = await keycloak.GetByIdAsync(keycloakId, ct)
             ?? throw new KeycloakUserNotFoundException(keycloakId);
 
-        var user = new User
-        {
-            Id = Guid.NewGuid(),
-            KeycloakId = keycloakId,
-            CreatedAt = time.GetUtcNow(),
-        };
-        db.Users.Add(user);
-        await db.SaveChangesAsync(ct);
-        return user.Id;
+        var provisioned = await CurrentUserAccessor.ProvisionOrLoadAsync(db, keycloakId, time, ct);
+        return provisioned.Id;
     }
 }

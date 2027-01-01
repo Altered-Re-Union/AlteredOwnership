@@ -94,5 +94,56 @@ public class VerifyOwnershipTests(OwnershipApiFactory factory) : IClassFixture<O
         Assert.DoesNotContain("ALT_ALIZE_B_AX_88_C", byRef.Keys);
     }
 
+    [Theory]
+    [InlineData("[null]")]
+    [InlineData("[{\"reference\":null,\"quantity\":1}]")]
+    [InlineData("[{\"reference\":\"   \",\"quantity\":1}]")]
+    [InlineData("[{\"reference\":\"ALT_COREKS_B_AX_04_U_1\",\"quantity\":0}]")]
+    [InlineData("[{\"reference\":\"ALT_COREKS_B_AX_04_U_1\",\"quantity\":-1}]")]
+    [InlineData("[{\"reference\":\"ALT_COREKS_B_AX_04_U_1\",\"quantity\":1},{\"reference\":\"ALT_COREKS_B_AX_04_U_1\",\"quantity\":-1}]")]
+    [InlineData("[{\"reference\":\"ALT_COREKS_B_AX_04_U_1\",\"quantity\":2147483647},{\"reference\":\"ALT_COREKS_B_AX_04_U_1\",\"quantity\":2147483647}]")]
+    public async Task Verify_rejects_malformed_negative_or_overflowing_payloads_with_400(string jsonPayload)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/collection/verify-ownership")
+        {
+            Content = new StringContent(jsonPayload, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add(TestAuthHandler.UserHeader, "verify-invalid-user");
+        using var response = await _client.SendAsync(request);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PublicReadApi_cors_is_wired_for_get_reads_without_credentials_and_omitted_on_mutations()
+    {
+        const string origin = "https://website.altered.local.gd";
+
+        using var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/collection");
+        preflight.Headers.Add("Origin", origin);
+        preflight.Headers.Add("Access-Control-Request-Method", "GET");
+        preflight.Headers.Add("Access-Control-Request-Headers", "authorization");
+        using var preflightRes = await _client.SendAsync(preflight);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, preflightRes.StatusCode);
+        Assert.Equal("*", preflightRes.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        Assert.False(preflightRes.Headers.Contains("Access-Control-Allow-Credentials"));
+
+        using var getReq = new HttpRequestMessage(HttpMethod.Get, "/api/collection");
+        getReq.Headers.Add("Origin", origin);
+        getReq.Headers.Add(TestAuthHandler.UserHeader, "cors-reader-user");
+        using var getRes = await _client.SendAsync(getReq);
+        Assert.Equal(System.Net.HttpStatusCode.OK, getRes.StatusCode);
+        Assert.Equal("*", getRes.Headers.GetValues("Access-Control-Allow-Origin").Single());
+        Assert.False(getRes.Headers.Contains("Access-Control-Allow-Credentials"));
+
+        // Non-public-read endpoints (e.g. admin / mutations) never emit CORS headers.
+        using var mutationPreflight = new HttpRequestMessage(HttpMethod.Options, "/api/alt-arts/preference-mode");
+        mutationPreflight.Headers.Add("Origin", "https://evil.example");
+        mutationPreflight.Headers.Add("Access-Control-Request-Method", "PUT");
+        using var mutationRes = await _client.SendAsync(mutationPreflight);
+        Assert.False(mutationRes.Headers.Contains("Access-Control-Allow-Origin"));
+        Assert.False(mutationRes.Headers.Contains("Access-Control-Allow-Credentials"));
+    }
+
     private static string TimestampLine() => "\"2026-05-22 10:00:00\";;;\n";
 }

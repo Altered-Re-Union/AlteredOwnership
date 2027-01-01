@@ -59,6 +59,8 @@
     window.AoI18n.onLangChange(() => {
         if (currentAuth === 'anonymous') renderLogin();
         else if (currentAuth) renderUser(currentAuth);
+        // The booster names come from the server in the current language.
+        if (!contentBlock.hidden) void loadBoosterTypes().then(renderRewardItems);
     });
     // null = unknown yet, 'anonymous' = login button, object = signed-in user.
     let currentAuth = null;
@@ -192,13 +194,16 @@
     let boosterTypesByKey = new Map();
     const loadBoosterTypes = async () => {
         try {
-            const res = await fetch('/api/admin/booster-types', { credentials: 'same-origin' });
+            const locale = document.documentElement.lang;
+            const res = await fetch('/api/admin/booster-types?locale=' + encodeURIComponent(locale), { credentials: 'same-origin' });
             if (!res.ok) return;
             const types = await res.json();
             boosterTypesByKey = new Map(types.map((bt) => [bt.key, bt.name]));
+            const selected = boosterTypeSelect.value;
             boosterTypeSelect.innerHTML = types
                 .map((bt) => '<option value="' + escapeHtml(bt.key) + '">' + escapeHtml(bt.name) + '</option>')
                 .join('');
+            if (boosterTypesByKey.has(selected)) boosterTypeSelect.value = selected;
         } catch { /* leave the select empty; adding a booster will just no-op */ }
     };
 

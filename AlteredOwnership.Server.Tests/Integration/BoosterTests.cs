@@ -73,9 +73,9 @@ public class BoosterTests(OwnershipApiFactory factory) : IClassFixture<Ownership
         return await _client.SendAsync(req);
     }
 
-    private async Task<List<BoosterInventoryDto>> GetInventoryAsync(string keycloakId)
+    private async Task<List<BoosterInventoryDto>> GetInventoryAsync(string keycloakId, string query = "")
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/boosters");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/boosters" + query);
         req.Headers.Add(TestAuthHandler.UserHeader, keycloakId);
         using var res = await _client.SendAsync(req);
         res.EnsureSuccessStatusCode();
@@ -91,9 +91,9 @@ public class BoosterTests(OwnershipApiFactory factory) : IClassFixture<Ownership
         return (await res.Content.ReadFromJsonAsync<List<CardOwnershipDto>>())!;
     }
 
-    private async Task<List<EventSummaryDto>> GetHistoryAsync(string keycloakId)
+    private async Task<List<EventSummaryDto>> GetHistoryAsync(string keycloakId, string query = "")
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/history");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/history" + query);
         req.Headers.Add(TestAuthHandler.UserHeader, keycloakId);
         using var res = await _client.SendAsync(req);
         res.EnsureSuccessStatusCode();
@@ -238,11 +238,37 @@ public class BoosterTests(OwnershipApiFactory factory) : IClassFixture<Ownership
 
         var events = await GetHistoryAsync(keycloakId);
         Assert.Equal(2, events.Count); // one for the grant, one for the open
-        var openEvent = events.Single(e => e.Name == "Ouverture de booster : Unique aléatoire Axiom");
+        var openEvent = events.Single(e => e.Name == "Booster opened: Random Unique (Axiom)");
         Assert.Equal("BoosterOpened", openEvent.Kind);
         Assert.Equal(1, openEvent.CardsReceived);
         Assert.Equal(0, openEvent.CardsGiven);
         Assert.Equal(0, openEvent.BoostersReceived);
         Assert.Equal(1, openEvent.BoostersGiven);
+    }
+
+    [Theory]
+    [InlineData("", "Random Unique (Axiom)", "Booster opened: Random Unique (Axiom)")]
+    [InlineData("?locale=en", "Random Unique (Axiom)", "Booster opened: Random Unique (Axiom)")]
+    [InlineData("?locale=fr", "Unique aléatoire Axiom", "Ouverture de booster : Unique aléatoire Axiom")]
+    public async Task Booster_names_follow_the_requested_language(string query, string boosterName, string openedName)
+    {
+        var keycloakId = $"booster-locale-user{query}";
+        var userId = await SeedUserAsync(keycloakId);
+        await SeedStockAsync(($"ALT_BOOSTLOC{query.Replace("?locale=", "").ToUpperInvariant()}_B_AX_01_U_1", "SETX", "AX", false));
+        await GrantBoosterAsync(userId, "UNIQUE_RANDOM_AXIOM", 2);
+        await OpenBoosterAsync(keycloakId, "UNIQUE_RANDOM_AXIOM");
+
+        var booster = Assert.Single(await GetInventoryAsync(keycloakId, query));
+        Assert.Equal(boosterName, booster.Name);
+
+        var events = await GetHistoryAsync(keycloakId, query);
+        var opened = Assert.Single(events, e => e.Kind == "BoosterOpened");
+        Assert.Equal(openedName, opened.Name);
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"/api/history/{opened.Id}{query}");
+        req.Headers.Add(TestAuthHandler.UserHeader, keycloakId);
+        using var res = await _client.SendAsync(req);
+        res.EnsureSuccessStatusCode();
+        Assert.Contains(openedName, System.Text.RegularExpressions.Regex.Unescape(await res.Content.ReadAsStringAsync()));
     }
 }

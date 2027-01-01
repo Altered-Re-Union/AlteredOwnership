@@ -14,6 +14,7 @@ namespace AlteredOwnership.Server.Tests.Integration;
 public class AdminManagementTests : IClassFixture<OwnershipApiFactory>
 {
     private record CsrfResponse(string Token);
+    private record BoosterTypeDto(string Key, string Name);
     private record AdminUserSearchResult(string KeycloakId, string? Email, string? Pseudo);
 
     private const string AdminUser = "admin-mgmt-admin";
@@ -70,6 +71,21 @@ public class AdminManagementTests : IClassFixture<OwnershipApiFactory>
         request.Headers.Add("X-CSRF-TOKEN", token);
         request.Headers.Add(TestAuthHandler.UserHeader, AdminUser);
         return await _client.SendAsync(request);
+    }
+
+    [Theory]
+    [InlineData("", "Random Unique (Axiom)")]
+    [InlineData("?locale=en", "Random Unique (Axiom)")]
+    [InlineData("?locale=fr", "Unique aléatoire Axiom")]
+    public async Task Booster_types_are_named_in_the_requested_language(string query, string expected)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/admin/booster-types" + query);
+        req.Headers.Add(TestAuthHandler.UserHeader, AdminUser);
+        using var res = await _client.SendAsync(req);
+        res.EnsureSuccessStatusCode();
+
+        var types = (await res.Content.ReadFromJsonAsync<List<BoosterTypeDto>>())!;
+        Assert.Equal(expected, types.Single(t => t.Key == "UNIQUE_RANDOM_AXIOM").Name);
     }
 
     [Fact]

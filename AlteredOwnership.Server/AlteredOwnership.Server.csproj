@@ -43,4 +43,7 @@
     <EmbeddedResource Include="Data/Seed/CardArtCatalog.seed.csv.gz"
                        LogicalName="AlteredOwnership.Server.Data.Seed.CardArtCatalog.seed.csv.gz" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AlteredOwnership.Server.Tests" />
+  </ItemGroup>
 </Project>
