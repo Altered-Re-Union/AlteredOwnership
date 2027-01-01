@@ -85,8 +85,19 @@ public class MutationAuthorizationTests(MutationAuthorizationTests.RealPolicyApi
         UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
-            Task.FromResult(BuildIdentity(Request, "cookie", AuthConstants.CookieScheme));
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            // A cookie session with the write scope, sent next to a Bearer token.
+            if (Request.Headers.TryGetValue("X-Test-Cookie-User", out var user))
+            {
+                var identity = new ClaimsIdentity(
+                    [new("sub", user.ToString()), new("scope", $"{AuthConstants.ReadScope} {AuthConstants.WriteScope}")],
+                    AuthConstants.CookieScheme);
+                return Task.FromResult(AuthenticateResult.Success(
+                    new AuthenticationTicket(new ClaimsPrincipal(identity), AuthConstants.CookieScheme)));
+            }
+            return Task.FromResult(BuildIdentity(Request, "cookie", AuthConstants.CookieScheme));
+        }
     }
 
     private sealed class BearerSchemeTestHandler(
@@ -372,5 +383,26 @@ public class MutationAuthorizationTests(MutationAuthorizationTests.RealPolicyApi
         Assert.False(AuthExtensions.CanMutateCollection(Principal(AuthConstants.BearerScheme, "openid profile", "main-site"), trusted));
         Assert.False(AuthExtensions.CanMutateCollection(Principal(AuthConstants.CookieScheme, "read-collection", "main-site"), trusted));
         Assert.False(AuthExtensions.CanMutateCollection(Principal(AuthConstants.BearerScheme, "read-collection", "main-site"), new HashSet<string>()));
+    }
+
+    // A third-party client holding a player's read-only token must not borrow the write scope of a
+    // cookie session of its own: the Bearer's `sub` is the user the request would act on.
+    [Fact]
+    public async Task Cookie_write_scope_does_not_authorize_a_read_only_bearer_of_another_user()
+    {
+        using var req = BearerRequest(
+            HttpMethod.Put, "/api/alt-arts/preference-mode", AuthConstants.ReadScope, "third-party",
+            new { mode = "Global" }, user: "mixed-victim");
+        req.Headers.Add("X-Test-Cookie-User", "mixed-attacker");
+        using var res = await _client.SendAsync(req);
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+
+        // The same cookie next to a token allowed to write changes nothing.
+        using var trusted = BearerRequest(
+            HttpMethod.Put, "/api/alt-arts/preference-mode", AuthConstants.ReadScope, "main-site",
+            new { mode = "Global" }, user: "mixed-victim");
+        trusted.Headers.Add("X-Test-Cookie-User", "mixed-attacker");
+        using var trustedRes = await _client.SendAsync(trusted);
+        Assert.Equal(HttpStatusCode.NoContent, trustedRes.StatusCode);
     }
 }

@@ -213,7 +213,10 @@ public static class AuthExtensions
 
     public static bool CanMutateCollection(ClaimsPrincipal user, IReadOnlySet<string> trustedWriteClients)
     {
-        if (HasScope(user, AuthConstants.WriteScope))
+        // With a cookie and a Bearer token in one request, the Bearer's `sub` is the user acted on
+        // (CurrentUserAccessor): the cookie's scopes must not authorize writes for that user.
+        var bearer = user.Identities.Where(i => i.IsAuthenticated && i.AuthenticationType == AuthConstants.BearerScheme).ToList();
+        if (bearer.Count > 0 ? bearer.Any(i => HasScope(i, AuthConstants.WriteScope)) : HasScope(user, AuthConstants.WriteScope))
             return true;
 
         if (trustedWriteClients.Count == 0)
